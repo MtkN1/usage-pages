@@ -15,8 +15,10 @@ You need [uv](https://docs.astral.sh/uv/), the [GitHub CLI](https://cli.github.c
 your account, and the CLI of each service you use (`codex`, `claude`).
 
 ```console
-uvx --from git+https://github.com/MtkN1/usage-pages usage-pages init OWNER/REPO
+uvx --from https://github.com/MtkN1/usage-pages/archive/main.zip usage-pages init OWNER/REPO
 ```
+
+This installs from a ZIP file because uv cannot fetch SHA-256 Git repositories like this one.
 
 `OWNER/REPO` is the repository that will publish your page. It is created as a public repository if
 it does not exist. To set up one service only, add `--services codex` or `--services claude`.
@@ -33,7 +35,7 @@ The dashboard shows when a sign-in needs to be renewed. A Claude sign-in lasts a
 does not report an end date, so the dashboard shows when the sign-in was last refreshed.
 
 ```console
-uvx --from git+https://github.com/MtkN1/usage-pages usage-pages login claude OWNER/REPO
+uvx --from https://github.com/MtkN1/usage-pages/archive/main.zip usage-pages login claude OWNER/REPO
 ```
 
 The new sign-in is used from the next update.
