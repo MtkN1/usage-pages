@@ -5,12 +5,12 @@ from __future__ import annotations
 import base64
 import json
 import subprocess
-import tempfile
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 from .providers import Provider
+from .signin import sign_in_directory
 from .store import SavedLogin, new_key
 
 KEY_SECRET = "USAGE_PAGES_KEY"
@@ -80,8 +80,8 @@ def register_login(repository: str, provider: Provider) -> None:
     is left on this machine.
     """
     print(f"Sign in to {provider.name}. Your everyday sign-in is not affected.")
-    with tempfile.TemporaryDirectory() as temporary:
-        credentials = provider.login(Path(temporary).resolve())
+    with sign_in_directory(provider) as home:
+        credentials = provider.login(home)
     if not provider.has_login(credentials):
         raise SetupError(
             f"{provider.name}: sign in with a subscription, not an API key"

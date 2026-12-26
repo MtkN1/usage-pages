@@ -50,6 +50,9 @@ class Provider(ABC):
     def login(self, home: Path) -> str:
         """Sign in interactively and return the content of the credentials file."""
 
+    def forget(self, home: Path) -> None:
+        """Remove what `login` may have saved outside `home`."""
+
     @abstractmethod
     def has_login(self, credentials: str) -> bool:
         """Whether the credentials can still be refreshed."""

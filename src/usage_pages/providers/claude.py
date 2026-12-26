@@ -24,6 +24,7 @@ from .base import (
 
 # The CLI says a sign-in can end up to three days before the date it reports.
 RENEWAL_MARGIN = timedelta(days=3)
+KEYCHAIN_ITEM_NOT_FOUND = 44
 DURATION_MINUTES = {"session": 5 * 60, "weekly": 7 * 24 * 60}
 
 
@@ -110,8 +111,19 @@ class Claude(Provider):
         if file.exists():
             return file.read_text(encoding="utf-8")
         if sys.platform == "darwin":
-            return _take_from_keychain(home)
+            return _read_keychain(home)
         raise LoginRequired("claude did not save a sign-in")
+
+    def forget(self, home: Path) -> None:
+        if sys.platform != "darwin":
+            return
+        deleted = _security("delete-generic-password", home)
+        if deleted.returncode not in (0, KEYCHAIN_ITEM_NOT_FOUND):
+            print(
+                "Could not remove the temporary Claude sign-in from the keychain. "
+                f'Delete "{_keychain_service(home)}" in Keychain Access.',
+                file=sys.stderr,
+            )
 
     def has_login(self, credentials: str) -> bool:
         return bool(_oauth(credentials).get("refreshToken"))
@@ -149,24 +161,30 @@ def _oauth(credentials: str) -> dict[str, Any]:
         return {}
 
 
-def _take_from_keychain(home: Path) -> str:
-    """Move the sign-in out of the macOS keychain.
+def _read_keychain(home: Path) -> str:
+    found = _security("find-generic-password", home, "-w")
+    if found.returncode != 0:
+        raise LoginRequired("the Claude sign-in was not found in the keychain")
+    return found.stdout.strip()
 
-    Claude Code names the entry after a hash of its configuration directory.
-    """
-    digest = hashlib.sha256(str(home).encode()).hexdigest()[:8]
-    entry = ["-a", getpass.getuser(), "-s", f"Claude Code-credentials-{digest}"]
-    found = subprocess.run(
-        ["/usr/bin/security", "find-generic-password", *entry, "-w"],
+
+def _security(
+    command: str, home: Path, *options: str
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            "/usr/bin/security",
+            command,
+            *("-a", getpass.getuser(), "-s", _keychain_service(home)),
+            *options,
+        ],
         capture_output=True,
         text=True,
         check=False,
     )
-    if found.returncode != 0:
-        raise LoginRequired("the Claude sign-in was not found in the keychain")
-    subprocess.run(
-        ["/usr/bin/security", "delete-generic-password", *entry],
-        capture_output=True,
-        check=False,
-    )
-    return found.stdout.strip()
+
+
+def _keychain_service(home: Path) -> str:
+    """Claude Code names its entry after a hash of its configuration directory."""
+    digest = hashlib.sha256(str(home).encode()).hexdigest()[:8]
+    return f"Claude Code-credentials-{digest}"

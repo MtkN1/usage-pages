@@ -39,6 +39,9 @@ def main(argv: list[str] | None = None) -> int:
                 print("Done. The next update will use the new sign-in.")
             case "update":
                 update(arguments.output, arguments.dashboard, arguments.publish_history)
+    except KeyboardInterrupt:
+        print("usage-pages: cancelled", file=sys.stderr)
+        return 130
     except subprocess.CalledProcessError as error:
         print(f"usage-pages: {Path(error.cmd[0]).name} did not finish", file=sys.stderr)
         return 1

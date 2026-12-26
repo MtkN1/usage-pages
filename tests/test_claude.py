@@ -109,23 +109,40 @@ def test_login_returns_the_new_credentials(install_cli, tmp_path):
     assert Claude().login(tmp_path) == "new"
 
 
-def test_login_on_macos_moves_credentials_out_of_the_keychain(
-    install_cli, tmp_path, monkeypatch
-):
-    install_cli("claude", "")
+@pytest.fixture
+def keychain(monkeypatch):
+    """A macOS keychain that answers with the given exit codes."""
     calls = []
+    codes = {"find-generic-password": 0, "delete-generic-password": 0}
     run = subprocess.run
 
     def fake_run(command, **options):
         if command[0] != "/usr/bin/security":
             return run(command, **options)
         calls.append(command)
-        return subprocess.CompletedProcess(command, 0, stdout="from keychain\n")
+        return subprocess.CompletedProcess(
+            command, codes[command[1]], stdout="from keychain\n"
+        )
 
     monkeypatch.setattr(module.sys, "platform", "darwin")
     monkeypatch.setattr(module.subprocess, "run", fake_run)
+    return calls, codes
+
+
+def test_login_on_macos_uses_the_keychain(install_cli, tmp_path, keychain):
+    install_cli("claude", "")
+    calls, codes = keychain
     assert Claude().login(tmp_path) == "from keychain"
-    assert [call[1] for call in calls] == [
-        "find-generic-password",
-        "delete-generic-password",
-    ]
+    Claude().forget(tmp_path)
+    find, delete = calls
+    assert find[2:6] == delete[2:6]
+    codes["find-generic-password"] = 44
+    with pytest.raises(LoginRequired):
+        Claude().login(tmp_path)
+
+
+@pytest.mark.parametrize(("code", "warns"), [(0, False), (44, False), (1, True)])
+def test_keychain_entry_that_cannot_be_removed(tmp_path, keychain, capsys, code, warns):
+    keychain[1]["delete-generic-password"] = code
+    Claude().forget(tmp_path)
+    assert ("Keychain Access" in capsys.readouterr().err) == warns
