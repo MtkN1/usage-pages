@@ -53,8 +53,12 @@ class _Report(BaseModel):
     rate_limits: _RateLimits | None
 
 
-class _Result(BaseModel):
-    """The part we use of the CLI's JSON output (`SDKUsageReport` in its SDK)."""
+class _Message(BaseModel):
+    """The parts we use of the messages the CLI prints, one per line.
+
+    The report comes with the answer and the date with the final result. Both are
+    described in the types of `@anthropic-ai/claude-agent-sdk`.
+    """
 
     usage_report: _Report | None = None
     credential_expires_at: AwareDatetime | None = None
@@ -70,7 +74,14 @@ class Claude(Provider):
     def read(self, home: Path) -> Reading:
         try:
             process = subprocess.run(
-                [self.executable(), "-p", "/usage", "--output-format", "json"],
+                [
+                    self.executable(),
+                    "-p",
+                    "/usage",
+                    "--output-format",
+                    "stream-json",
+                    "--verbose",
+                ],
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
@@ -80,13 +91,16 @@ class Claude(Provider):
                 env=self.environment(home) | {"DISABLE_AUTOUPDATER": "1"},
                 check=False,
             )
-            result = _Result.model_validate_json(process.stdout)
+            messages = [
+                _Message.model_validate_json(line)
+                for line in process.stdout.splitlines()
+            ]
         except subprocess.TimeoutExpired as error:
             raise FetchError("claude did not answer in time") from error
         except ValidationError as error:
             raise FetchError("claude returned output in an unknown format") from error
 
-        report = result.usage_report
+        report = next((m.usage_report for m in messages if m.usage_report), None)
         if (
             report is None
             or report.rate_limits is None
@@ -95,7 +109,9 @@ class Claude(Provider):
             if self._login_ended(home):
                 raise LoginRequired("the Claude sign-in has ended")
             raise FetchError("claude could not fetch the usage limits")
-        expires_at = result.credential_expires_at
+        expires_at = next(
+            (m.credential_expires_at for m in messages if m.credential_expires_at), None
+        )
         return Reading(
             windows=[_window(limit) for limit in report.rate_limits.limits],
             renew_by=expires_at - RENEWAL_MARGIN if expires_at else None,

@@ -118,7 +118,7 @@ def test_update(install_cli, claude_login, tmp_path, monkeypatch):
     install_cli(
         "claude",
         "limit = {'kind': 'session', 'group': 'session', 'percent': 5, 'resets_at': None}\n"
-        "print(json.dumps({'usage_report': {'rate_limits': {'limits': [limit]}}}))",
+        "print(json.dumps({'type': 'assistant', 'usage_report': {'rate_limits': {'limits': [limit]}}}))",
     )
     blobs = FakeRegistry()
     monkeypatch.setattr(cli, "Registry", lambda *_, **__: blobs)

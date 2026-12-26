@@ -1,4 +1,3 @@
-import json
 import subprocess
 from datetime import UTC, datetime
 
@@ -8,34 +7,38 @@ from usage_pages.providers import FetchError, LoginRequired
 from usage_pages.providers import claude as module
 from usage_pages.providers.claude import Claude
 
-REPORT = {
-    "type": "result",
-    "credential_expires_at": "2027-01-25T15:00:00.000Z",
-    "usage_report": {
-        "session": {},
-        "rate_limits": {
-            "limits": [
-                {
-                    "kind": "session",
-                    "group": "session",
-                    "percent": 10,
-                    "resets_at": "2026-12-26T19:00:00Z",
-                    "severity": "normal",
-                    "is_active": True,
-                },
-                {
-                    "kind": "weekly_scoped",
-                    "group": "weekly",
-                    "percent": 20.5,
-                    "resets_at": None,
-                    "scope": {"model": {"display_name": "Opus"}, "surface": None},
-                    "severity": "normal",
-                    "is_active": False,
-                },
-            ]
-        },
+LIMITS = [
+    {
+        "kind": "session",
+        "group": "session",
+        "percent": 10,
+        "resets_at": "2026-12-26T19:00:00Z",
+        "severity": "normal",
+        "is_active": True,
     },
-}
+    {
+        "kind": "weekly_scoped",
+        "group": "weekly",
+        "percent": 20.5,
+        "resets_at": None,
+        "scope": {"model": {"display_name": "Opus"}, "surface": None},
+        "severity": "normal",
+        "is_active": False,
+    },
+]
+
+
+def print_messages(rate_limits):
+    """Source for a CLI that answers the way Claude Code 2.1.358 does."""
+    messages = [
+        {"type": "system", "subtype": "init"},
+        {
+            "type": "assistant",
+            "usage_report": {"session": {}, "rate_limits": rate_limits},
+        },
+        {"type": "result", "credential_expires_at": "2027-01-25T15:00:00.000Z"},
+    ]
+    return f"for message in {messages!r}:\n    print(json.dumps(message))\n"
 
 
 @pytest.fixture
@@ -49,7 +52,9 @@ def home(tmp_path, claude_login):
 def test_reads_every_limit(install_cli, home):
     install_cli(
         "claude",
-        f"assert sys.argv[1:3] == ['-p', '/usage']\nprint({json.dumps(REPORT)!r})",
+        "assert sys.argv[1:] == "
+        "['-p', '/usage', '--output-format', 'stream-json', '--verbose']\n"
+        + print_messages({"limits": LIMITS}),
     )
     reading = Claude().read(home)
     session, scoped = reading.windows
@@ -67,7 +72,7 @@ def test_reads_every_limit(install_cli, home):
 
 
 def test_missing_limits_are_a_temporary_failure_while_signed_in(install_cli, home):
-    install_cli("claude", "print(json.dumps({'usage_report': {'rate_limits': None}}))")
+    install_cli("claude", print_messages(None))
     with pytest.raises(FetchError) as caught:
         Claude().read(home)
     assert not isinstance(caught.value, LoginRequired)
@@ -95,7 +100,7 @@ def test_cli_does_not_see_our_secrets_or_other_logins(install_cli, home, monkeyp
         "claude",
         "assert 'secret' not in os.environ.values()\n"
         f"assert os.environ['CLAUDE_CONFIG_DIR'] == {str(home)!r}\n"
-        f"print({json.dumps(REPORT)!r})",
+        + print_messages({"limits": LIMITS}),
     )
     assert Claude().read(home).windows
 
