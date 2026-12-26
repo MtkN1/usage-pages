@@ -1,0 +1,148 @@
+:root {
+  --page: #f6f6f4;
+  --surface: #ffffff;
+  --border: #e4e4e0;
+  --ink: #191919;
+  --muted: #666666;
+  --fill: #257de0;
+  --track: #dcebfd;
+  --critical: #dc3c3d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #111111;
+    --surface: #191919;
+    --border: #2f2f2f;
+    --ink: #efefef;
+    --muted: #9c9c9c;
+    --fill: #338ced;
+    --track: #1c3350;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+body {
+  background: var(--page);
+  color: var(--ink);
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+main {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: clamp(1.5rem, 5vw, 4rem) 1rem;
+}
+
+h1 {
+  font-size: 1.75rem;
+  letter-spacing: -0.02em;
+}
+
+h2 {
+  font-size: 1.125rem;
+}
+
+h3 {
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.page-header,
+.card > header,
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 1rem;
+}
+
+.page-header {
+  margin-bottom: 1.5rem;
+}
+
+.providers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1rem;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  padding: 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+}
+
+.card > footer {
+  margin-top: auto;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.875rem;
+}
+
+.card > footer:empty {
+  display: none;
+}
+
+.limit strong {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.meter {
+  height: 8px;
+  margin: 0.5rem 0;
+  overflow: hidden;
+  background: var(--track);
+  border-radius: 4px;
+}
+
+.meter > div {
+  height: 100%;
+  background: var(--fill);
+  border-radius: 0 4px 4px 0;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.notice {
+  margin-bottom: 1rem;
+  color: var(--muted);
+}
+
+.alert {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.alert svg {
+  width: 0.75rem;
+  fill: var(--critical);
+}
+
+@media (forced-colors: active) {
+  .meter {
+    border: 1px solid CanvasText;
+  }
+
+  .meter > div {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}

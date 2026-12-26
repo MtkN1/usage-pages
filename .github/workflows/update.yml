@@ -1,0 +1,125 @@
+# Called from the repositories that publish a page.
+name: update
+
+on:
+  workflow_call:
+    inputs:
+      publish-history:
+        description: Also publish past readings as data/history.json. They show when you work.
+        type: boolean
+        default: false
+    secrets:
+      USAGE_PAGES_KEY:
+        required: true
+      USAGE_PAGES_CODEX:
+        required: false
+      USAGE_PAGES_CLAUDE:
+        required: false
+
+permissions: {}
+
+env:
+  CLAUDE_VERSION: 2.1.358
+  CODEX_VERSION: 0.180.0
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The version of this repository that the calling workflow asked for.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .usage-pages
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          cache-dependency-glob: .usage-pages/uv.lock
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: clis
+        with:
+          path: ~/clis
+          key: clis-${{ runner.os }}-${{ runner.arch }}-${{ env.CLAUDE_VERSION }}-${{ env.CODEX_VERSION }}
+
+      - name: Install the official CLIs
+        if: steps.clis.outputs.cache-hit != 'true'
+        run: >-
+          npm install --prefix ~/clis --no-audit --no-fund
+          "@anthropic-ai/claude-code@$CLAUDE_VERSION"
+          "@openai/codex@$CODEX_VERSION"
+
+      - name: Install usage-pages
+        run: uv sync --project .usage-pages --locked --no-dev
+
+      # Only this step sees the sign-ins and the key that protects them.
+      - name: Read usage
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          USAGE_PAGES_KEY: ${{ secrets.USAGE_PAGES_KEY }}
+          USAGE_PAGES_CODEX: ${{ secrets.USAGE_PAGES_CODEX }}
+          USAGE_PAGES_CLAUDE: ${{ secrets.USAGE_PAGES_CLAUDE }}
+          PUBLISH_HISTORY: ${{ inputs.publish-history }}
+        run: |
+          export PATH="$HOME/clis/node_modules/.bin:$PATH"
+          options=(--output _site)
+          if [ -d site ]; then options+=(--dashboard site); fi
+          if [ "$PUBLISH_HISTORY" = true ]; then options+=(--publish-history); fi
+          .usage-pages/.venv/bin/usage-pages update "${options[@]}"
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+          retention-days: 1
+
+  deploy:
+    needs: update
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      pages: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # GitHub runs frequent schedules only a few times a day, so each run starts the
+  # next one. The environment has a wait timer, and waiting uses no runner.
+  next:
+    needs: [update, deploy]
+    # A failed update stops the chain until the schedule tries again.
+    if: ${{ !cancelled() && needs.update.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    environment: usage-pages-interval
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      WORKFLOW_REF: ${{ github.workflow_ref }}
+      REF_NAME: ${{ github.ref_name }}
+    steps:
+      # GitHub turns off schedules in repositories without commits for 60 days.
+      - name: Keep the schedule enabled
+        continue-on-error: true
+        run: |
+          file=${WORKFLOW_REF%@*}
+          gh api --method PUT "repos/$REPOSITORY/actions/workflows/${file##*/}/enable"
+      - name: Start the next run
+        run: |
+          file=${WORKFLOW_REF%@*}
+          gh api --method POST "repos/$REPOSITORY/actions/workflows/${file##*/}/dispatches" -f ref="$REF_NAME"
