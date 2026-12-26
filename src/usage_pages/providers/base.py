@@ -1,0 +1,78 @@
+"""What a service has to offer. Add a service by implementing `Provider`."""
+
+from __future__ import annotations
+
+import os
+import shutil
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+from ..models import Window
+
+COMMAND_TIMEOUT_SECONDS = 60
+
+
+class FetchError(Exception):
+    """Usage could not be read this time. A later attempt may succeed."""
+
+
+class LoginRequired(FetchError):
+    """The sign-in no longer works."""
+
+
+@dataclass(frozen=True)
+class Reading:
+    windows: list[Window]
+    renew_by: datetime | None = None
+    refreshed_at: datetime | None = None
+
+
+class Provider(ABC):
+    """A service whose official CLI keeps its sign-in in a directory (`home`)."""
+
+    id: str
+    name: str
+    command: str
+    home_variable: str
+    credentials_file: str
+
+    @abstractmethod
+    def read(self, home: Path) -> Reading:
+        """Read current usage without running a model.
+
+        The CLI may refresh the sign-in and rewrite its credentials file, even
+        when this raises.
+        """
+
+    @abstractmethod
+    def login(self, home: Path) -> str:
+        """Sign in interactively and return the content of the credentials file."""
+
+    @abstractmethod
+    def has_login(self, credentials: str) -> bool:
+        """Whether the credentials can still be refreshed."""
+
+    def executable(self) -> str:
+        path = shutil.which(self.command)
+        if path is None:
+            raise FetchError(f"the {self.command} command was not found")
+        return path
+
+    def environment(self, home: Path) -> dict[str, str]:
+        """Our environment without our secrets or settings for another sign-in."""
+        ours = (
+            "USAGE_PAGES_",
+            "ANTHROPIC_",
+            "CLAUDE",
+            "OPENAI_",
+            "CODEX_",
+            "GH_",
+            "GITHUB_",
+        )
+        environment = {
+            key: value for key, value in os.environ.items() if not key.startswith(ours)
+        }
+        environment[self.home_variable] = str(home)
+        return environment

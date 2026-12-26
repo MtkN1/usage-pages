@@ -1,2 +1,84 @@
 # usage-pages
+
 Show usage status for your AI subscriptions on GitHub Pages.
+
+![The dashboard, showing how much of each limit is used and when it resets](docs/dashboard.png)
+
+- Supports ChatGPT (Codex) and Claude subscriptions.
+- Runs in GitHub Actions in your own repository. No server and no personal access token.
+- Reads usage through the official CLIs, without running a model.
+- The dashboard is a static site that you can replace with your own.
+
+## Set up
+
+You need [uv](https://docs.astral.sh/uv/), the [GitHub CLI](https://cli.github.com/) signed in to
+your account, and the CLI of each service you use (`codex`, `claude`).
+
+```console
+uvx --from git+https://github.com/MtkN1/usage-pages usage-pages init OWNER/REPO
+```
+
+`OWNER/REPO` is the repository that will publish your page. It is created as a public repository if
+it does not exist. To set up one service only, add `--services codex` or `--services claude`.
+
+The command opens a browser to sign in to each service. This sign-in is separate from the one you
+use every day, and no copy of it stays on your computer. The page is updated about every 15 minutes;
+change that with `--interval MINUTES`.
+
+If GitHub refuses to add the workflow file, run `gh auth refresh -s workflow` and try again.
+
+## Sign in again
+
+The dashboard shows when a sign-in needs to be renewed. A Claude sign-in lasts about 30 days. Codex
+does not report an end date, so the dashboard shows when the sign-in was last refreshed.
+
+```console
+uvx --from git+https://github.com/MtkN1/usage-pages usage-pages login claude OWNER/REPO
+```
+
+The new sign-in is used from the next update.
+
+## Use your own dashboard
+
+Put static files in a `site/` directory in your repository and they are published instead of the
+standard dashboard. Read `./data/usage.json`, which follows
+[`schema/usage.schema.json`](schema/usage.schema.json); see
+[an example](dashboard/dev/data/usage.json).
+
+To also publish past readings as `data/history.json`, pass `publish-history: true` to the workflow
+under `with:`. They show at which times you work.
+
+## Before you use this
+
+- **Your usage is public.** Anyone can open the page.
+- **Your sign-ins are stored encrypted, in public.** They are kept as a package in GitHub's container
+  registry, which is public for a public repository. They are encrypted with AES-256-GCM, and the
+  key is only in your repository's `USAGE_PAGES_KEY` secret. Anyone who can change workflows in the
+  repository can use the key.
+- **The services may not allow this.** OpenAI's
+  [guidance](https://learn.chatgpt.com/docs/auth/ci-cd-auth) says not to use a Codex sign-in in
+  public repositories, and Anthropic's
+  [terms](https://code.claude.com/docs/en/legal-and-compliance) restrict storing Claude credentials.
+  Decide for yourself whether to accept that.
+
+## How it works
+
+Each run reads usage, saves refreshed sign-ins and history to the registry, deploys the page, waits,
+and starts the next run. A schedule restarts the chain if it breaks. To stop, disable the
+`usage-pages` workflow in the Actions tab.
+
+## Development
+
+```console
+uv sync
+uv run ruff format && uv run ruff check && uv run ty check
+uv run coverage run -m pytest && uv run coverage report
+```
+
+The dashboard is a React app in `dashboard/`. `npm run dev` shows it with sample data. After changing
+it, run `npm run build` and commit the result in `src/usage_pages/dashboard/`, so that users do not
+need Node.js. After changing `models.py`, update the schema first:
+
+```console
+uv run python -m usage_pages.models > schema/usage.schema.json
+```
