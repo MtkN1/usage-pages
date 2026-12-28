@@ -1,4 +1,4 @@
-const MINUTE = 60_000;
+export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
@@ -19,13 +19,9 @@ export function timeAgo(date: string, now: number): string {
   return relative.format(-Math.floor(passed / DAY), "day");
 }
 
+/** The time until a date in at most two units, such as "2h 5m" or "3d 4h". */
 export function timeLeft(date: string, now: number): string {
-  return formatDuration(Date.parse(date) - now);
-}
-
-/** A length of time in at most two units, such as "2h 5m" or "3d 4h". */
-export function formatDuration(duration: number): string {
-  const minutes = Math.max(1, Math.ceil(duration / MINUTE));
+  const minutes = Math.max(1, Math.ceil((Date.parse(date) - now) / MINUTE));
   const days = Math.floor(minutes / 1440);
   const hours = Math.floor((minutes % 1440) / 60);
   if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
