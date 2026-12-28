@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type PointerEvent, useLayoutEffect, useRef, useState } from "react";
 import type { Sample } from "./history";
 import { placeLabels } from "./labels";
-import { limitLabel, shortPeriod } from "./limit";
+import { isShort, limitLabel, type ShownLimit, shortPeriod } from "./limit";
 import {
   dailyLows,
   findGaps,
@@ -14,7 +14,6 @@ import {
   traceLimit,
 } from "./line";
 import { formatDateTime, HOUR, timeTicks } from "./time";
-import type { Window as Limit } from "./usage";
 
 const PLOT_HEIGHT = 240;
 const MARGIN = { top: 12, right: 16, left: 44 };
@@ -30,7 +29,8 @@ const DAILY_LOWS_FROM_DAYS = 30;
 
 interface Props {
   name: string;
-  limits: Limit[];
+  /** Shortest first. */
+  limits: ShownLimit[];
   samples: Sample[];
   days: number;
   now: number;
@@ -58,18 +58,20 @@ export function Timeline({ name, limits, samples, days, now }: Props) {
     return { limit, short, daily, line: daily ? dailyLows(line) : line };
   });
   // Mark the resets of the limits that have room for it. The bars show those of every limit.
-  const resets = lines.flatMap(({ limit, short, line }, index) =>
+  const resets = lines.flatMap(({ limit, short, line }, row) =>
     (short ? days === 1 : limit.scope === null)
       ? line.windows
           .filter(({ end }) => end >= from && end <= now)
-          .map((window) => ({ index, short, ...window }))
+          .map((window) => ({ row, series: limit.series, short, ...window }))
       : [],
   );
-  const used = resets.flatMap(({ index, end, leftAtEnd, early }) => {
+  // Where there is no room for every label, those of the longest limits come first.
+  const longestFirst = resets.toSorted((a, b) => b.row - a.row);
+  const used = longestFirst.flatMap(({ series, end, leftAtEnd, early }) => {
     if (leftAtEnd === undefined || leftAtEnd > 99) return [];
     const text = `${Math.round(leftAtEnd)}% left`;
     const texts = early ? [`${text} · early reset`, text] : [text];
-    return [{ index, x: x(end), y: y(leftAtEnd), texts }];
+    return [{ series, x: x(end), y: y(leftAtEnd), texts }];
   });
   const labels = placeLabels(
     used,
@@ -152,14 +154,14 @@ export function Timeline({ name, limits, samples, days, now }: Props) {
           <line key={at} className="grid" x1={x(at)} x2={x(at)} y1={MARGIN.top} y2={bottom} />
         ))}
         {/* From the top of the chart down to the end of the window's bar. */}
-        {resets.toReversed().map(({ index, short, end }) => (
+        {resets.map(({ row, series, short, end }) => (
           <line
-            key={`${index}/${end}`}
-            className={`reset series-${index + 1}${short ? " quiet" : ""}`}
+            key={`${series}/${end}`}
+            className={`reset series-${series}${short ? " quiet" : ""}`}
             x1={x(end)}
             x2={x(end)}
             y1={y(100)}
-            y2={rows + index * ROW_HEIGHT + BAR_HEIGHT}
+            y2={rows + row * ROW_HEIGHT + BAR_HEIGHT}
           />
         ))}
         {ticks.map(({ at, label }) => (
@@ -189,26 +191,21 @@ export function Timeline({ name, limits, samples, days, now }: Props) {
           </g>
         ))}
         <g clipPath={`url(#plot-${CSS.escape(name)})`}>
-          {/* The long limits go on top: there are fewer of them and they matter more. */}
-          {[...lines.keys()]
-            .sort((a, b) => Number(lines[b]!.short) - Number(lines[a]!.short))
-            .map((index) => {
-              const { limit, short, line } = lines[index]!;
-              return (
-                <Stroke
-                  key={limitKey(limit)}
-                  className={`series-${index + 1}${short && days > 1 ? " quiet" : ""}`}
-                  line={line}
-                  x={x}
-                  y={y}
-                />
-              );
-            })}
+          {/* The longest limits are drawn last, on top: they have fewer windows and matter more. */}
+          {lines.map(({ limit, short, line }) => (
+            <Stroke
+              key={limitKey(limit)}
+              className={`series-${limit.series}${short && days > 1 ? " quiet" : ""}`}
+              line={line}
+              x={x}
+              y={y}
+            />
+          ))}
         </g>
         {used.map((point) => (
           <circle
-            key={`${point.index}/${point.x}`}
-            className={`series-${point.index + 1}`}
+            key={`${point.series}/${point.x}`}
+            className={`series-${point.series}`}
             cx={point.x}
             cy={point.y}
             r={4}
@@ -225,12 +222,12 @@ export function Timeline({ name, limits, samples, days, now }: Props) {
             {label.text}
           </text>
         ))}
-        {lines.map(({ limit, line }, index) => (
-          <g key={limitKey(limit)} className={`series-${index + 1}`}>
+        {lines.map(({ limit, line }, row) => (
+          <g key={limitKey(limit)} className={`series-${limit.series}`}>
             <text
               className="row-label"
               x={left - 8}
-              y={rows + index * ROW_HEIGHT + BAR_HEIGHT / 2}
+              y={rows + row * ROW_HEIGHT + BAR_HEIGHT / 2}
               dy="0.32em"
               textAnchor="end"
             >
@@ -243,7 +240,7 @@ export function Timeline({ name, limits, samples, days, now }: Props) {
                   key={window.start}
                   window={window}
                   x={x}
-                  y={rows + index * ROW_HEIGHT}
+                  y={rows + row * ROW_HEIGHT}
                   from={from}
                   now={now}
                 />
@@ -264,7 +261,7 @@ export function Timeline({ name, limits, samples, days, now }: Props) {
                 point && (
                   <circle
                     key={index}
-                    className={`series-${index + 1}`}
+                    className={`series-${limits[index]!.series}`}
                     cx={x(point.at)}
                     cy={y(point.left)}
                     r={4}
@@ -290,7 +287,7 @@ export function Timeline({ name, limits, samples, days, now }: Props) {
             return (
               point && (
                 <div key={limitKey(limit)}>
-                  <Key index={index} /> <strong>{Math.round(point.left)}%</strong>{" "}
+                  <Key series={limit.series} /> <strong>{Math.round(point.left)}%</strong>{" "}
                   <span className="muted">
                     {limitLabel(limit)}
                     {daily && ", lowest that day"}
@@ -333,16 +330,12 @@ function WindowBar(props: {
 }
 
 /** The sample of a line's color that names it. */
-export function Key({ index }: { index: number }) {
+export function Key({ series }: { series: number }) {
   return (
-    <svg className={`key series-${index + 1}`} viewBox="0 0 16 4" aria-hidden="true">
+    <svg className={`key series-${series}`} viewBox="0 0 16 4" aria-hidden="true">
       <path d="M1 2H15" />
     </svg>
   );
-}
-
-export function isShort(limit: Limit): boolean {
-  return limit.duration_minutes !== null && limit.duration_minutes < 24 * 60;
 }
 
 function Stroke({

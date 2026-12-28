@@ -1,4 +1,35 @@
-import type { Window as Limit } from "./usage";
+import type { ProviderUsage, Window as Limit } from "./usage";
+
+export interface ShownLimit extends Limit {
+  /** The number of the limit's color, the same in every part of the page. */
+  series: number;
+}
+
+export interface ShownProvider extends ProviderUsage {
+  windows: ShownLimit[];
+}
+
+/** Give each limit its color, and put the shortest first. Limits of unknown length go last. */
+export function arrangeLimits(limits: Limit[]): ShownLimit[] {
+  return limits
+    .toSorted((a, b) => colorRank(a) - colorRank(b))
+    .map((limit, index) => ({ ...limit, series: index + 1 }))
+    .sort((a, b) => minutes(a) - minutes(b));
+}
+
+/** The first color is for the weekly limit of the whole plan, the second for a short limit. */
+function colorRank(limit: Limit): number {
+  if (limit.scope !== null) return 2;
+  return isShort(limit) ? 1 : 0;
+}
+
+function minutes(limit: Limit): number {
+  return limit.duration_minutes ?? Number.MAX_VALUE;
+}
+
+export function isShort(limit: Limit): boolean {
+  return limit.duration_minutes !== null && limit.duration_minutes < 24 * 60;
+}
 
 export function limitLabel({ duration_minutes: minutes, id, scope }: Limit): string {
   let period: string;

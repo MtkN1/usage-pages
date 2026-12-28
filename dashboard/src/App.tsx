@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { CurrentWindows } from "./CurrentWindows";
 import type { Sample, UsageHistory } from "./history";
-import { limitLabel } from "./limit";
+import { arrangeLimits, isShort, limitLabel, type ShownProvider } from "./limit";
 import { limitKey } from "./line";
 import { Alert, Time } from "./parts";
-import { isShort, Key, Timeline } from "./Timeline";
+import { Key, Timeline } from "./Timeline";
 import { daysLeft, formatDateTime } from "./time";
-import type { Login, ProviderUsage, Usage, Window as Limit } from "./usage";
+import type { Login, Usage } from "./usage";
 
 const REFRESH_INTERVAL = 60_000;
 const RENEW_SOON_DAYS = 7;
@@ -42,10 +42,9 @@ export function App() {
   }, []);
 
   const usage = data?.usage;
-  // Colors follow the order of the limits, so it is the same in every part of the page.
   const providers = usage?.providers.map((provider) => ({
     ...provider,
-    windows: provider.windows.toSorted((a, b) => rank(a) - rank(b)),
+    windows: arrangeLimits(provider.windows),
   }));
   const samples = data?.history.samples ?? [];
   const withWindows = providers?.filter(({ windows }) => windows.length > 0) ?? [];
@@ -102,7 +101,7 @@ function Provider({
   days,
   now,
 }: {
-  provider: ProviderUsage;
+  provider: ShownProvider;
   samples: Sample[];
   days: number;
   now: number;
@@ -125,9 +124,9 @@ function Provider({
       {limits.length > 0 && (
         <>
           <ul className="legend">
-            {limits.map((limit, index) => (
+            {limits.map((limit) => (
               <li key={limitKey(limit)}>
-                <Key index={index} /> {limitLabel(limit)}
+                <Key series={limit.series} /> {limitLabel(limit)}
               </li>
             ))}
           </ul>
@@ -148,12 +147,6 @@ function Provider({
       </footer>
     </section>
   );
-}
-
-/** The weekly limit for the whole plan first, then short limits, then the rest. */
-function rank(limit: Limit): number {
-  if (limit.scope !== null) return 2;
-  return isShort(limit) ? 1 : 0;
 }
 
 function LoginStatus({ login, now }: { login: Login; now: number }) {

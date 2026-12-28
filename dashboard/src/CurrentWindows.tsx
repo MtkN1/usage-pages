@@ -1,13 +1,12 @@
-import { limitLabel } from "./limit";
+import { limitLabel, type ShownLimit, type ShownProvider } from "./limit";
 import { isUnused, limitKey } from "./line";
 import { findPace, type Pace } from "./pace";
 import { Alert, Time } from "./parts";
 import { Key } from "./Timeline";
 import { formatDateTime, formatDuration, timeLeft } from "./time";
-import type { ProviderUsage, Window as Limit } from "./usage";
 
 /** What is left of every limit, next to the time that is left to use it. */
-export function CurrentWindows({ providers, now }: { providers: ProviderUsage[]; now: number }) {
+export function CurrentWindows({ providers, now }: { providers: ShownProvider[]; now: number }) {
   return (
     <section className="card current">
       <header>
@@ -40,11 +39,10 @@ export function CurrentWindows({ providers, now }: { providers: ProviderUsage[];
             )}
           </div>
           <ul>
-            {provider.windows.map((limit, index) => (
+            {provider.windows.map((limit) => (
               <CurrentWindow
                 key={limitKey(limit)}
                 limit={limit}
-                index={index}
                 readAt={provider.fetched_at === null ? now : Date.parse(provider.fetched_at)}
                 now={now}
               />
@@ -58,12 +56,10 @@ export function CurrentWindows({ providers, now }: { providers: ProviderUsage[];
 
 function CurrentWindow({
   limit,
-  index,
   readAt,
   now,
 }: {
-  limit: Limit;
-  index: number;
+  limit: ShownLimit;
   readAt: number;
   now: number;
 }) {
@@ -74,9 +70,9 @@ function CurrentWindow({
   const left = isReset ? undefined : Math.max(0, Math.round(100 - limit.used_percent));
   const pace = findPace(limit, readAt, now);
   return (
-    <li className={`series-${index + 1}`}>
+    <li className={`series-${limit.series}`}>
       <span className="current-name">
-        <Key index={index} /> {limitLabel(limit)}
+        <Key series={limit.series} /> {limitLabel(limit)}
       </span>
       <PaceBar left={left} timeLeft={pace?.timeLeft} />
       <span className="current-left">
