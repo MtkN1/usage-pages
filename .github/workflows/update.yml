@@ -10,12 +10,18 @@ on:
         required: false
       USAGE_PAGES_CLAUDE:
         required: false
+      USAGE_PAGES_GROK:
+        required: false
 
 permissions: {}
 
 env:
   CLAUDE_VERSION: 2.1.358
   CODEX_VERSION: 0.180.0
+  # Each edition of the Grok CLI reads only its own kind of sign-in.
+  GROK_VERSION: 1.0.116
+  GROK_UNIFIED_VERSION: 2.0.25
+  GROK_UNIFIED_SHA256: beab55874d800d0c12946f349f2508e83c64cf4773c03f377611dafcf30e6f6f
 
 jobs:
   update:
@@ -24,6 +30,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    env:
+      HAS_GROK: ${{ secrets.USAGE_PAGES_GROK != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,6 +62,23 @@ jobs:
           "@anthropic-ai/claude-code@$CLAUDE_VERSION"
           "@openai/codex@$CODEX_VERSION"
 
+      # Kept apart, because these are large and most pages do not need them.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: grok
+        if: env.HAS_GROK == 'true'
+        with:
+          path: ~/grok
+          key: grok-${{ runner.os }}-${{ runner.arch }}-${{ env.GROK_VERSION }}-${{ env.GROK_UNIFIED_VERSION }}
+
+      - name: Install the official Grok CLIs
+        if: env.HAS_GROK == 'true' && steps.grok.outputs.cache-hit != 'true'
+        run: |
+          npm install --prefix ~/grok --no-audit --no-fund "@xai-official/grok@$GROK_VERSION"
+          unified=~/grok/node_modules/.bin/grok-unified
+          curl -fsSL --retry 3 "https://x.ai/cli/unified/agent-host-$GROK_UNIFIED_VERSION-linux-x86_64.zst" | zstd -dc > "$unified"
+          echo "$GROK_UNIFIED_SHA256  $unified" | sha256sum --check
+          chmod +x "$unified"
+
       - name: Install usage-pages
         run: uv sync --project .usage-pages --locked --no-dev
 
@@ -64,8 +89,9 @@ jobs:
           USAGE_PAGES_KEY: ${{ secrets.USAGE_PAGES_KEY }}
           USAGE_PAGES_CODEX: ${{ secrets.USAGE_PAGES_CODEX }}
           USAGE_PAGES_CLAUDE: ${{ secrets.USAGE_PAGES_CLAUDE }}
+          USAGE_PAGES_GROK: ${{ secrets.USAGE_PAGES_GROK }}
         run: |
-          export PATH="$HOME/clis/node_modules/.bin:$PATH"
+          export PATH="$HOME/clis/node_modules/.bin:$HOME/grok/node_modules/.bin:$PATH"
           options=(--output _site)
           if [ -d site ]; then options+=(--dashboard site); fi
           .usage-pages/.venv/bin/usage-pages update "${options[@]}"

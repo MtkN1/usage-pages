@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -14,7 +15,7 @@ from .build import build
 from .collect import collect, record
 from .models import Usage
 from .oci import Registry
-from .providers import PROVIDERS, FetchError
+from .providers import PROVIDERS, FetchError, Provider
 from .store import SavedLogin, Store, StoreError
 
 ARTIFACT_TYPE = "application/vnd.usage-pages.encrypted.v1"
@@ -26,16 +27,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         match arguments.command:
             case "init":
-                providers = [PROVIDERS[name] for name in arguments.services]
+                providers = _chosen_providers(arguments.services)
                 url = github.set_up(
                     arguments.repository, providers, arguments.interval, arguments.ref
                 )
                 print(f"Done. Your page will appear at {url} in a few minutes.")
             case "login":
-                github.register_login(
-                    arguments.repository, PROVIDERS[arguments.service]
-                )
-                github.start(arguments.repository)
+                github.sign_in_again(arguments.repository, PROVIDERS[arguments.service])
                 print("Done. The next update will use the new sign-in.")
             case "update":
                 update(arguments.output, arguments.dashboard)
@@ -88,6 +86,16 @@ def update(output: Path, dashboard: Path | None) -> None:
     )
 
 
+def _chosen_providers(services: list[str] | None) -> list[Provider]:
+    if services:
+        return [PROVIDERS[name] for name in services]
+    installed = [p for p in PROVIDERS.values() if shutil.which(p.command)]
+    if not installed:
+        commands = ", ".join(p.command for p in PROVIDERS.values())
+        raise github.SetupError(f"install the CLI of a service first: {commands}")
+    return installed
+
+
 def _registered_login(provider: str) -> SavedLogin | None:
     # A secret that is not set arrives as an empty string.
     secret = os.environ.get(github.login_secret(provider))
@@ -109,15 +117,15 @@ def _parser() -> argparse.ArgumentParser:
         "--services",
         nargs="+",
         choices=PROVIDERS,
-        default=list(PROVIDERS),
         metavar="SERVICE",
+        help="default: every service whose CLI is installed",
     )
     init.add_argument(
         "--interval", type=_interval, default=15, metavar="MINUTES", help="default: 15"
     )
     init.add_argument("--ref", default="main", help="version of usage-pages to run")
 
-    login = commands.add_parser("login", help="sign in to a service again")
+    login = commands.add_parser("login", help="sign in to a service again, or add one")
     login.add_argument("service", choices=PROVIDERS)
     login.add_argument("repository", metavar="OWNER/REPO")
 

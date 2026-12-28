@@ -65,10 +65,11 @@ class Provider(ABC):
     def has_login(self, credentials: str) -> bool:
         """Whether the credentials can still be refreshed."""
 
-    def executable(self) -> str:
-        path = shutil.which(self.command)
+    def executable(self, command: str | None = None) -> str:
+        command = command or self.command
+        path = shutil.which(command)
         if path is None:
-            raise FetchError(f"the {self.command} command was not found")
+            raise FetchError(f"the {command} command was not found")
         return path
 
     def environment(self, home: Path) -> dict[str, str]:
@@ -79,6 +80,9 @@ class Provider(ABC):
             "CLAUDE",
             "OPENAI_",
             "CODEX_",
+            "GROK_",
+            "XAI_",
+            "CURSOR_",
             "GH_",
             "GITHUB_",
         )

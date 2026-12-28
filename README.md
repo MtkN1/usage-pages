@@ -4,7 +4,7 @@ Show usage status for your AI subscriptions on GitHub Pages.
 
 ![The dashboard, showing what is left of each limit over the last 24 hours, and when it was reset](docs/dashboard.png)
 
-- Supports ChatGPT (Codex) and Claude subscriptions.
+- Supports ChatGPT (Codex), Claude and Grok subscriptions.
 - Runs in GitHub Actions in your own repository. No server and no personal access token.
 - Reads usage through the official CLIs, without running a model.
 - The dashboard is a static site that you can replace with your own.
@@ -12,7 +12,7 @@ Show usage status for your AI subscriptions on GitHub Pages.
 ## Set up
 
 You need [uv](https://docs.astral.sh/uv/), the [GitHub CLI](https://cli.github.com/) signed in to
-your account, and the CLI of each service you use (`codex`, `claude`).
+your account, and the CLI of each service you use (`codex`, `claude`, `grok`).
 
 ```console
 uvx --from https://github.com/MtkN1/usage-pages/archive/main.zip usage-pages init OWNER/REPO
@@ -21,7 +21,8 @@ uvx --from https://github.com/MtkN1/usage-pages/archive/main.zip usage-pages ini
 This installs from a ZIP file because uv cannot fetch SHA-256 Git repositories like this one.
 
 `OWNER/REPO` is the repository that will publish your page. It is created as a public repository if
-it does not exist. To set up one service only, add `--services codex` or `--services claude`.
+it does not exist. Every service whose CLI you have is set up. To choose them yourself, add for example
+`--services codex grok`.
 
 The command opens a browser to sign in to each service. This sign-in is separate from the one you
 use every day, and no copy of it stays on your computer. The page is updated about every 15 minutes;
@@ -32,13 +33,27 @@ If GitHub refuses to add the workflow file, run `gh auth refresh -s workflow` an
 ## Sign in again
 
 The dashboard shows when a sign-in needs to be renewed. A Claude sign-in lasts about 30 days. Codex
-does not report an end date, so the dashboard shows when the sign-in was last refreshed.
+and Grok do not report an end date, so the dashboard shows when the sign-in was last refreshed.
 
 ```console
 uvx --from https://github.com/MtkN1/usage-pages/archive/main.zip usage-pages login claude OWNER/REPO
 ```
 
 The new sign-in is used from the next update.
+
+## Add a service
+
+The same command adds a service to a page that you already have. The other sign-ins stay as they are.
+
+```console
+uvx --refresh --from https://github.com/MtkN1/usage-pages/archive/main.zip usage-pages login grok OWNER/REPO
+```
+
+`--refresh` makes uv get the latest version. The command also updates the workflow in your repository
+if it is from before the service was supported.
+
+For Grok, both a SuperGrok plan and an X subscription work. Sign in with the edition of Grok Build that
+shows your plan's usage: `grok --version` starts with 1 for SuperGrok, and with 2 for an X subscription.
 
 ## Use your own dashboard
 
@@ -59,7 +74,8 @@ standard dashboard. They can read:
 - **The services may not allow this.** OpenAI's
   [guidance](https://learn.chatgpt.com/docs/auth/ci-cd-auth) says not to use a Codex sign-in in
   public repositories, and Anthropic's
-  [terms](https://code.claude.com/docs/en/legal-and-compliance) restrict storing Claude credentials.
+  [terms](https://code.claude.com/docs/en/legal-and-compliance) restrict storing Claude credentials. Grok's
+  [terms](https://spacexsi.com/legal/terms-of-service) forbid sharing account credentials.
   Decide for yourself whether to accept that.
 - **Everything the CLIs print about your usage is kept, encrypted in the same way.** It includes
   details that are not on the page, such as your plan and account ID, and it is never published.

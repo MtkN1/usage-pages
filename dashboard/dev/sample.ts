@@ -34,6 +34,12 @@ const services: { id: string; name: string; login: (now: number) => Login; limit
       { id: "weekly_scoped", scope: "Opus", duration: 7 * DAY, rate: 0.6 },
     ],
   },
+  {
+    id: "grok",
+    name: "Grok",
+    login: (now) => ({ status: "ok", renew_by: null, refreshed_at: iso(now - 2 * HOUR) }),
+    limits: [{ id: "weekly", scope: null, duration: 7 * DAY, rate: 1.6 }],
+  },
 ];
 
 /** How long ago Codex reset every limit ahead of time. */
