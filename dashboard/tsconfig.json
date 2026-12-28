@@ -7,8 +7,10 @@
     "jsx": "react-jsx",
     "strict": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "noUncheckedIndexedAccess": true,
     "types": ["vite/client"]
   },
-  "include": ["src"]
+  "include": ["src", "dev"],
+  "exclude": ["src/*.test.ts"]
 }

@@ -38,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
                 github.start(arguments.repository)
                 print("Done. The next update will use the new sign-in.")
             case "update":
-                update(arguments.output, arguments.dashboard, arguments.publish_history)
+                update(arguments.output, arguments.dashboard)
     except KeyboardInterrupt:
         print("usage-pages: cancelled", file=sys.stderr)
         return 130
@@ -51,7 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def update(output: Path, dashboard: Path | None, publish_history: bool) -> None:
+def update(output: Path, dashboard: Path | None) -> None:
     """Refresh usage and write the site. Runs inside GitHub Actions."""
     repository = os.environ["GITHUB_REPOSITORY"]
     now = datetime.now(UTC).replace(microsecond=0)
@@ -82,9 +82,9 @@ def update(output: Path, dashboard: Path | None, publish_history: bool) -> None:
         store.save_history(history)
     build(
         Usage(generated_at=now, providers=usages),
+        history.samples,
         output,
         dashboard=dashboard,
-        history=history if publish_history else None,
     )
 
 
@@ -128,7 +128,6 @@ def _parser() -> argparse.ArgumentParser:
     refresh.add_argument(
         "--dashboard", type=Path, help="use this directory as the dashboard"
     )
-    refresh.add_argument("--publish-history", action="store_true")
     return parser
 
 

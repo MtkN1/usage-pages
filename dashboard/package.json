@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "types": "json2ts -i ../schema/usage.schema.json -o src/usage.ts",
+    "types": "json2ts -i ../schema/usage.schema.json -o src/usage.ts && json2ts -i ../schema/history.schema.json -o src/history.ts",
+    "test": "node --test",
     "build": "npm run types && tsc && vite build"
   },
   "devDependencies": {

@@ -1,13 +1,23 @@
 import { useEffect, useState } from "react";
+import type { Sample, UsageHistory } from "./history";
+import { limitLabel } from "./limit";
+import { isUnused, limitKey } from "./line";
+import { isShort, Key, Timeline } from "./Timeline";
 import { daysLeft, formatDateTime, timeAgo, timeLeft } from "./time";
-import type { Login, ProviderUsage, Usage, Window } from "./usage";
+import type { Login, ProviderUsage, Usage, Window as Limit } from "./usage";
 
 const REFRESH_INTERVAL = 60_000;
-const NEARLY_USED_UP = 90;
+const NEARLY_USED_UP = 10;
 const RENEW_SOON_DAYS = 7;
+const RANGES = [
+  { days: 1, label: "24 hours" },
+  { days: 7, label: "7 days" },
+  { days: 30, label: "30 days" },
+];
 
 export function App() {
-  const [usage, setUsage] = useState<Usage>();
+  const [data, setData] = useState<{ usage: Usage; history: UsageHistory }>();
+  const [days, setDays] = useState(1);
   const [failed, setFailed] = useState(false);
   const [now, setNow] = useState(Date.now);
 
@@ -15,9 +25,11 @@ export function App() {
     async function refresh() {
       setNow(Date.now());
       try {
-        const response = await fetch("./data/usage.json", { cache: "no-cache" });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        setUsage(await response.json());
+        const [usage, history] = await Promise.all([
+          load<Usage>("usage"),
+          load<UsageHistory>("history"),
+        ]);
+        setData({ usage, history });
         setFailed(false);
       } catch {
         setFailed(true);
@@ -28,6 +40,7 @@ export function App() {
     return () => clearInterval(timer);
   }, []);
 
+  const usage = data?.usage;
   return (
     <main>
       <header className="page-header">
@@ -35,19 +48,58 @@ export function App() {
         {usage && <Time prefix="Updated" date={usage.generated_at} now={now} />}
       </header>
       {failed && <p className="notice">Could not load the latest usage.</p>}
-      {usage?.providers.length === 0 && (
-        <p className="notice">No service is set up yet.</p>
+      {usage?.providers.length === 0 && <p className="notice">No service is set up yet.</p>}
+      {import.meta.env.DEV && <p className="notice">Sample data. This is not real usage.</p>}
+      {data && data.usage.providers.length > 0 && (
+        <fieldset className="ranges">
+          <legend>Period</legend>
+          {RANGES.map((range) => (
+            <label key={range.days}>
+              <input
+                type="radio"
+                name="range"
+                checked={days === range.days}
+                onChange={() => setDays(range.days)}
+              />
+              {range.label}
+            </label>
+          ))}
+        </fieldset>
       )}
       <div className="providers">
-        {usage?.providers.map((provider) => (
-          <Provider key={provider.id} provider={provider} now={now} />
+        {data?.usage.providers.map((provider) => (
+          <Provider
+            key={provider.id}
+            provider={provider}
+            samples={data.history.samples.filter((s) => s.provider === provider.id)}
+            days={days}
+            now={now}
+          />
         ))}
       </div>
     </main>
   );
 }
 
-function Provider({ provider, now }: { provider: ProviderUsage; now: number }) {
+async function load<T>(name: string): Promise<T> {
+  const response = await fetch(`./data/${name}.json`, { cache: "no-cache" });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}
+
+function Provider({
+  provider,
+  samples,
+  days,
+  now,
+}: {
+  provider: ProviderUsage;
+  samples: Sample[];
+  days: number;
+  now: number;
+}) {
+  // Colors follow this order, so keep it the same for every period.
+  const limits = provider.windows.toSorted((a, b) => rank(a) - rank(b));
   return (
     <section className="card">
       <header>
@@ -62,9 +114,28 @@ function Provider({ provider, now }: { provider: ProviderUsage; now: number }) {
           </span>
         )}
       </header>
-      {provider.windows.map((window) => (
-        <Limit key={`${window.id}/${window.scope}`} window={window} now={now} />
-      ))}
+      {limits.length > 0 && (
+        <>
+          <div className="limits">
+            {limits.map((limit, index) => (
+              <CurrentLimit
+                key={limitKey(limit)}
+                limit={limit}
+                index={index}
+                readAt={provider.fetched_at}
+                now={now}
+              />
+            ))}
+          </div>
+          <Timeline name={provider.name} limits={limits} samples={samples} days={days} now={now} />
+          {days === 30 && limits.some(isShort) && (
+            <p className="muted">
+              {limits.filter(isShort).map(limitLabel).join(", ")} shows the lowest value of each
+              day.
+            </p>
+          )}
+        </>
+      )}
       {provider.status === "ok" && provider.windows.length === 0 && (
         <p className="muted">This plan reports no limits right now.</p>
       )}
@@ -75,47 +146,51 @@ function Provider({ provider, now }: { provider: ProviderUsage; now: number }) {
   );
 }
 
-function Limit({ window, now }: { window: Window; now: number }) {
-  const label = limitLabel(window);
-  // Once a limit resets, the last reading no longer says anything about it.
-  const isReset = window.resets_at !== null && Date.parse(window.resets_at) <= now;
-  const used = Math.round(window.used_percent);
-  const filled = isReset ? 0 : Math.min(window.used_percent, 100);
+/** The weekly limit for the whole plan first, then short limits, then the rest. */
+function rank(limit: Limit): number {
+  if (limit.scope !== null) return 2;
+  return isShort(limit) ? 1 : 0;
+}
 
+/** Names a line of the chart and shows where it is now. */
+function CurrentLimit({
+  limit,
+  index,
+  readAt,
+  now,
+}: {
+  limit: Limit;
+  index: number;
+  readAt: string | null;
+  now: number;
+}) {
+  const unused = readAt !== null && isUnused(limit, Date.parse(readAt));
+  // Once a limit resets, the last reading no longer says anything about it.
+  const isReset = !unused && limit.resets_at !== null && Date.parse(limit.resets_at) <= now;
+  const left = Math.max(0, Math.round(100 - limit.used_percent));
   return (
     <div className="limit">
-      <div className="row">
-        <h3>{label}</h3>
-        {isReset ? (
-          <span className="muted">Not read since reset</span>
-        ) : (
-          <span>
-            <strong>{used}%</strong> <span className="muted">used</span>
-          </span>
-        )}
-      </div>
-      <div
-        className="meter"
-        role="meter"
-        aria-label={label}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(filled)}
-        aria-valuetext={isReset ? "Not read since reset" : `${used}% used`}
-      >
-        <div style={{ width: `${filled}%` }} />
-      </div>
-      <div className="row muted">
-        <span>
-          {window.resets_at &&
-            (isReset
-              ? `Reset ${formatDateTime(window.resets_at)}`
-              : `Resets in ${timeLeft(window.resets_at, now)} · ${formatDateTime(window.resets_at)}`)}
-        </span>
-        {!isReset && used >= NEARLY_USED_UP && (
-          <Alert>{used >= 100 ? "Limit reached" : "Nearly used up"}</Alert>
-        )}
-      </div>
+      <h3>
+        <Key index={index} /> {limitLabel(limit)}
+      </h3>
+      {isReset ? (
+        <p className="muted">Not read since reset</p>
+      ) : (
+        <p>
+          <strong>{left}%</strong> <span className="muted">left</span>
+        </p>
+      )}
+      {unused && <p className="muted">Starts when used</p>}
+      {!unused && limit.resets_at && (
+        <p className="muted" title={formatDateTime(limit.resets_at)}>
+          {isReset
+            ? `Reset ${formatDateTime(limit.resets_at)}`
+            : `Resets in ${timeLeft(limit.resets_at, now)}`}
+        </p>
+      )}
+      {!isReset && left <= NEARLY_USED_UP && (
+        <Alert>{left === 0 ? "Limit reached" : "Nearly used up"}</Alert>
+      )}
     </div>
   );
 }
@@ -159,14 +234,4 @@ function Time({ prefix, date, now }: { prefix: string; date: string; now: number
       {prefix} {timeAgo(date, now)}
     </time>
   );
-}
-
-function limitLabel({ duration_minutes: minutes, id, scope }: Window): string {
-  let period: string;
-  if (minutes === null) period = id.replaceAll("_", " ");
-  else if (minutes === 7 * 24 * 60) period = "Weekly";
-  else if (minutes % (24 * 60) === 0) period = `${minutes / (24 * 60)}-day`;
-  else if (minutes % 60 === 0) period = `${minutes / 60}-hour`;
-  else period = `${minutes}-minute`;
-  return scope ? `${period} · ${scope}` : period;
 }
