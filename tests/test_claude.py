@@ -28,9 +28,15 @@ LIMITS = [
 ]
 
 
+def read(home):
+    claude = Claude()
+    return claude.parse(claude.fetch(home), (home / ".credentials.json").read_text())
+
+
 def print_messages(rate_limits):
     """Source for a CLI that answers the way Claude Code 2.1.358 does."""
     messages = [
+        {"type": "control_response", "response": {"subtype": "success"}},
         {"type": "system", "subtype": "init"},
         {
             "type": "assistant",
@@ -53,10 +59,14 @@ def test_reads_every_limit(install_cli, home):
     install_cli(
         "claude",
         "assert sys.argv[1:] == "
-        "['-p', '/usage', '--output-format', 'stream-json', '--verbose']\n"
+        "['-p', '--input-format', 'stream-json', "
+        "'--output-format', 'stream-json', '--verbose']\n"
+        "usage, prompt = map(json.loads, sys.stdin)\n"
+        "assert usage['request']['subtype'] == 'get_usage'\n"
+        "assert prompt['message']['content'] == '/usage'\n"
         + print_messages({"limits": LIMITS}),
     )
-    reading = Claude().read(home)
+    reading = read(home)
     session, scoped = reading.windows
     assert (session.id, session.duration_minutes, session.used_percent) == (
         "session",
@@ -74,22 +84,40 @@ def test_reads_every_limit(install_cli, home):
 def test_missing_limits_are_a_temporary_failure_while_signed_in(install_cli, home):
     install_cli("claude", print_messages(None))
     with pytest.raises(FetchError) as caught:
-        Claude().read(home)
+        read(home)
     assert not isinstance(caught.value, LoginRequired)
 
 
 @pytest.mark.parametrize("login", [{"expires_at": 1000}, {"refresh_token": ""}])
 def test_refused_refresh_requires_a_new_login(install_cli, home, claude_login, login):
     (home / ".credentials.json").write_text(claude_login(**login))
-    install_cli("claude", "print('{}')")
+    install_cli("claude", print_messages(None))
     with pytest.raises(LoginRequired):
-        Claude().read(home)
+        read(home)
+
+
+def test_timeout_does_not_ask_for_a_new_login(
+    install_cli, home, claude_login, monkeypatch
+):
+    monkeypatch.setattr(module, "COMMAND_TIMEOUT_SECONDS", 1)
+    (home / ".credentials.json").write_text(claude_login(expires_at=1000))
+    line = '{"type": "system"}'
+    install_cli("claude", f"import time\nprint({line!r}, flush=True)\ntime.sleep(30)")
+    assert Claude().fetch(home) == line + "\n"
+    with pytest.raises(FetchError, match="timed out") as caught:
+        read(home)
+    assert not isinstance(caught.value, LoginRequired)
+
+
+def test_output_is_returned_as_printed(install_cli, home):
+    install_cli("claude", "sys.stdout.buffer.write('é \\u2028'.encode() + b'\\xff\\n')")
+    assert Claude().fetch(home) == "é \u2028\\xff\n"
 
 
 def test_unknown_output(install_cli, home):
     install_cli("claude", "print('Something new')")
     with pytest.raises(FetchError, match="unknown format"):
-        Claude().read(home)
+        read(home)
 
 
 def test_cli_does_not_see_our_secrets_or_other_logins(install_cli, home, monkeypatch):
@@ -102,7 +130,7 @@ def test_cli_does_not_see_our_secrets_or_other_logins(install_cli, home, monkeyp
         f"assert os.environ['CLAUDE_CONFIG_DIR'] == {str(home)!r}\n"
         + print_messages({"limits": LIMITS}),
     )
-    assert Claude().read(home).windows
+    assert read(home).windows
 
 
 def test_login_returns_the_new_credentials(install_cli, tmp_path):

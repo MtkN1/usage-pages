@@ -67,6 +67,8 @@ class History(Model):
     schema_version: Literal[1] = 1
     latest: dict[str, ProviderUsage] = {}
     samples: list[Sample] = []
+    outputs_since: datetime | None = None
+    """When storing CLI output began. Samples from before cannot be made again."""
 
 
 if __name__ == "__main__":

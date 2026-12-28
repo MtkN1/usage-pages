@@ -1,14 +1,16 @@
+import base64
 import hashlib
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import httpx2
 import pytest
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from memory import Memory
 
 from usage_pages import store as module
 from usage_pages.models import History
 from usage_pages.oci import Registry
-from usage_pages.store import SavedLogin, Store, StoreError, new_key
+from usage_pages.store import Output, SavedLogin, Store, StoreError, new_key
 
 LOGIN = SavedLogin(issued_at=datetime(2026, 12, 26, tzinfo=UTC), credentials="token")
 
@@ -114,3 +116,28 @@ def test_push_is_retried(monkeypatch):
     blobs.failures = 10
     with pytest.raises(httpx2.ConnectError):
         Store(blobs, new_key()).save_login("codex", LOGIN)
+
+
+def test_output_is_kept_by_day_in_utc():
+    blobs = Memory()
+    store = Store(blobs, new_key())
+    tokyo = timezone(timedelta(hours=9))
+    times = [datetime(2026, 12, 28, hour, tzinfo=tokyo) for hour in (8, 9, 10)]
+    for at in times:
+        store.add_output("claude", Output(at=at, output="{}\n"))
+    assert set(blobs.content) == {
+        "output-claude-2026-12-27",
+        "output-claude-2026-12-28",
+    }
+    assert [o.at for o in store.load_outputs("claude", date(2026, 12, 28))] == times[1:]
+    assert store.load_outputs("codex", date(2026, 12, 28)) == []
+
+
+def test_uncompressed_entry_from_an_earlier_version():
+    blobs = Memory()
+    key = new_key()
+    nonce = b"0" * 12
+    content = b'{"schema_version": 1, "latest": {}, "samples": []}'
+    cipher = AESGCM(base64.b64decode(key))
+    blobs.push("history", nonce + cipher.encrypt(nonce, content, b"history"))
+    assert Store(blobs, key).load_history() == History()

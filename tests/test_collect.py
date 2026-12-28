@@ -5,7 +5,7 @@ import pytest
 from memory import Memory
 
 from usage_pages.collect import collect, record
-from usage_pages.models import History, Login, ProviderUsage, Window
+from usage_pages.models import History, Login, ProviderUsage, Sample, Window
 from usage_pages.providers import FetchError, LoginRequired, Reading
 from usage_pages.providers.codex import Codex
 from usage_pages.store import SavedLogin, Store, new_key
@@ -28,8 +28,12 @@ class FakeProvider(Codex):
     def __init__(self, run):
         self.run = run
 
-    def read(self, home):
+    def fetch(self, home):
         self.run(home / self.credentials_file)
+        return "printed"
+
+    def parse(self, output, credentials):
+        assert output == "printed"
         return Reading(windows=[WINDOW])
 
 
@@ -98,6 +102,45 @@ def test_tokens_are_masked_in_actions(store, codex_login, monkeypatch, capsys):
     lines = capsys.readouterr().out.splitlines()
     assert "::add-mask::refresh-token-0123456789" in lines
     assert f"::add-mask::{refreshed}" in lines
+
+
+def test_output_is_kept_even_if_it_is_not_understood(store, codex_login):
+    class Changed(FakeProvider):
+        def parse(self, output, credentials):
+            raise FetchError("unknown format")
+
+    provider = Changed(lambda _: None)
+    for minutes in (0, 15):
+        usage = collect(
+            provider,
+            store,
+            saved(codex_login()),
+            None,
+            NOW + timedelta(minutes=minutes),
+        )
+        assert usage and usage.status == "error"
+    outputs = store.load_outputs("codex", NOW.date())
+    assert [(o.at.minute, o.output) for o in outputs] == [
+        (0, "printed"),
+        (15, "printed"),
+    ]
+
+
+def test_history_from_before_stored_output_is_never_thinned():
+    windows = [WINDOW]
+    old = [
+        Sample(provider="codex", at=NOW + timedelta(minutes=m), windows=windows)
+        for m in (0, 15, 30)
+    ]
+    # What earlier versions saved has no `outputs_since`.
+    history = History.model_validate_json(
+        History(samples=old).model_dump_json(exclude={"outputs_since"})
+    )
+    for days in (1, 500, 1000):
+        history = record(history, [OK], NOW + timedelta(days=days))
+    assert history.samples[:3] == old
+    assert len(history.samples) == 4
+    assert history.outputs_since == NOW + timedelta(days=1)
 
 
 def test_history_is_thinned_with_age():
