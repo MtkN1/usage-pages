@@ -5,7 +5,7 @@ import { Alert, Time } from "./parts";
 import { Key } from "./Timeline";
 import { formatDateTime, formatDuration, timeLeft } from "./time";
 
-/** What is left of every limit, next to the time that is left to use it. */
+/** What is left of every limit, above the time that is left to use it. */
 export function CurrentWindows({ providers, now }: { providers: ShownProvider[]; now: number }) {
   return (
     <section className="card current">
@@ -13,19 +13,13 @@ export function CurrentWindows({ providers, now }: { providers: ShownProvider[];
         <h2>Current windows</h2>
         <p className="current-key muted">
           <span>
-            <i className="bar-key" /> Limit left
+            <i className="limit-key" /> Limit left
           </span>
           <span>
-            <i className="mark-key" /> Time left
+            <i className="time-key" /> Time left
           </span>
         </p>
-        {/* On a narrow screen, and for screen readers, each value has its own words instead. */}
-        <span className="current-left muted" aria-hidden="true">
-          Left
-        </span>
-        <span className="current-reset muted" aria-hidden="true">
-          Resets in
-        </span>
+        {/* The forecasts are clear without it, so a narrow screen and screen readers go without. */}
         <span className="current-forecast muted" aria-hidden="true">
           At this pace
         </span>
@@ -74,20 +68,21 @@ function CurrentWindow({
       <span className="current-name">
         <Key series={limit.series} /> {limitLabel(limit)}
       </span>
-      <PaceBar left={left} timeLeft={pace?.timeLeft} />
+      {left !== undefined && (
+        <span className="current-bars" aria-hidden="true">
+          <Bar className="limit-bar" left={left} />
+          {pace && <Bar className="time-bar" left={pace.timeLeft} />}
+        </span>
+      )}
       <span className="current-left">
         {left !== undefined && (
           <>
-            <strong>{left}%</strong> <span className="unit muted">left</span>
+            <strong>{left}%</strong> left
           </>
         )}
       </span>
-      <span className="current-reset" title={resetsAt ? formatDateTime(resetsAt) : undefined}>
-        {resetsAt && !isReset && (
-          <>
-            <span className="unit">Resets in</span> {timeLeft(resetsAt, now)}
-          </>
-        )}
+      <span className="current-time" title={resetsAt ? formatDateTime(resetsAt) : undefined}>
+        {resetsAt && !isReset && `${timeLeft(resetsAt, now)} left`}
       </span>
       <span className="current-forecast">
         {isReset && <span className="muted">Not read since reset</span>}
@@ -99,20 +94,12 @@ function CurrentWindow({
   );
 }
 
-/** The mark is where the bar would end if the limit were used evenly until its reset. */
-function PaceBar({ left, timeLeft }: { left: number | undefined; timeLeft: number | undefined }) {
-  const part = (from: number, to: number) => ({ left: `${from}%`, width: `${to - from}%` });
+/** Gets shorter from the right as less is left. */
+function Bar({ className, left }: { className: string; left: number }) {
   return (
-    <span className="pace" aria-hidden="true">
-      {left !== undefined && <i className="pace-left" style={part(0, left)} />}
-      {left !== undefined && timeLeft !== undefined && (
-        <>
-          {left > timeLeft && <i className="pace-spare" style={part(timeLeft, left)} />}
-          {left < timeLeft && <i className="pace-short" style={part(left, timeLeft)} />}
-          <i className="pace-mark" style={{ left: `${timeLeft}%` }} />
-        </>
-      )}
-    </span>
+    <i className={className}>
+      <i style={{ width: `${left}%` }} />
+    </i>
   );
 }
 
