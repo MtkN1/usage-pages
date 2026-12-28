@@ -39,9 +39,6 @@ left until the reset.
 - **The thick bar is longer:** you have more left than an even use needs.
 - **The thin bar is longer:** you are using the limit faster than time passes.
 
-"At this pace" is what happens if you go on as you have since the window started. It appears once a
-seventh of the time or of the limit is gone.
-
 The charts below show how much was left over time, and at each reset.
 
 ## Sign in again
