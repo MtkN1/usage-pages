@@ -1,4 +1,4 @@
-"""Claude, through `claude -p "/usage"`, which reports usage without using any."""
+"""Claude, through the `/usage` command of `claude -p`, which does not use any."""
 
 from __future__ import annotations
 
@@ -26,6 +26,21 @@ from .base import (
 RENEWAL_MARGIN = timedelta(days=3)
 KEYCHAIN_ITEM_NOT_FOUND = 44
 DURATION_MINUTES = {"session": 5 * 60, "weekly": 7 * 24 * 60}
+# `/usage` leaves out fields that the CLI does not know. `get_usage` returns the
+# whole answer of the service, so ask for it too to have it in the stored output.
+# Both share one request to the service.
+REQUESTS = (
+    {
+        "type": "control_request",
+        "request_id": "usage",
+        "request": {"subtype": "get_usage", "skip_behaviors": True},
+    },
+    {
+        "type": "user",
+        "message": {"role": "user", "content": "/usage"},
+        "parent_tool_use_id": None,
+    },
+)
 
 
 class _Named(BaseModel):
@@ -60,6 +75,7 @@ class _Message(BaseModel):
     described in the types of `@anthropic-ai/claude-agent-sdk`.
     """
 
+    type: str
     usage_report: _Report | None = None
     credential_expires_at: AwareDatetime | None = None
 
@@ -71,32 +87,36 @@ class Claude(Provider):
     home_variable = "CLAUDE_CONFIG_DIR"
     credentials_file = ".credentials.json"
 
-    def read(self, home: Path) -> Reading:
+    def fetch(self, home: Path) -> str:
+        command = [
+            self.executable(),
+            "-p",
+            *("--input-format", "stream-json"),
+            *("--output-format", "stream-json"),
+            "--verbose",
+        ]
         try:
-            process = subprocess.run(
-                [
-                    self.executable(),
-                    "-p",
-                    "/usage",
-                    "--output-format",
-                    "stream-json",
-                    "--verbose",
-                ],
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
+            output = subprocess.run(
+                command,
+                input="".join(json.dumps(r) + "\n" for r in REQUESTS).encode(),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
                 timeout=COMMAND_TIMEOUT_SECONDS,
                 cwd=home,
                 env=self.environment(home) | {"DISABLE_AUTOUPDATER": "1"},
                 check=False,
-            )
+            ).stdout
+        except subprocess.TimeoutExpired as error:
+            output = error.stdout or b""
+        return output.decode(errors="backslashreplace")
+
+    def parse(self, output: str, credentials: str) -> Reading:
+        try:
             messages = [
                 _Message.model_validate_json(line)
-                for line in process.stdout.splitlines()
+                for line in output.split("\n")
+                if line
             ]
-        except subprocess.TimeoutExpired as error:
-            raise FetchError("claude did not answer in time") from error
         except ValidationError as error:
             raise FetchError("claude returned output in an unknown format") from error
 
@@ -106,7 +126,9 @@ class Claude(Provider):
             or report.rate_limits is None
             or report.rate_limits.limits is None
         ):
-            if self._login_ended(home):
+            if not any(m.type == "result" for m in messages):
+                raise FetchError("claude stopped or timed out before reporting usage")
+            if _login_ended(credentials):
                 raise LoginRequired("the Claude sign-in has ended")
             raise FetchError("claude could not fetch the usage limits")
         expires_at = next(
@@ -144,19 +166,17 @@ class Claude(Provider):
     def has_login(self, credentials: str) -> bool:
         return bool(_oauth(credentials).get("refreshToken"))
 
-    def _login_ended(self, home: Path) -> bool:
-        """Whether the CLI was left without a usable access token.
 
-        It refreshes an expired token before reading usage, so a token that is
-        still expired afterwards means the refresh was refused.
-        """
-        try:
-            oauth = _oauth((home / self.credentials_file).read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return True
-        if not oauth.get("refreshToken"):
-            return True
-        return oauth.get("expiresAt", 0) / 1000 <= datetime.now(UTC).timestamp()
+def _login_ended(credentials: str) -> bool:
+    """Whether the CLI was left without a usable access token.
+
+    It refreshes an expired token before reading usage, so a token that is
+    still expired afterwards means the refresh was refused.
+    """
+    oauth = _oauth(credentials)
+    if not oauth.get("refreshToken"):
+        return True
+    return oauth.get("expiresAt", 0) / 1000 <= datetime.now(UTC).timestamp()
 
 
 def _window(limit: _Limit) -> Window:

@@ -39,11 +39,19 @@ class Provider(ABC):
     credentials_file: str
 
     @abstractmethod
-    def read(self, home: Path) -> Reading:
-        """Read current usage without running a model.
+    def fetch(self, home: Path) -> str:
+        """Ask the CLI for usage, without running a model, and return what it prints.
 
-        The CLI may refresh the sign-in and rewrite its credentials file, even
-        when this raises.
+        The output is stored as it is, so return it even if it is incomplete or
+        not understood. The CLI may refresh the sign-in and rewrite its
+        credentials file, even when this raises.
+        """
+
+    @abstractmethod
+    def parse(self, output: str, credentials: str) -> Reading:
+        """Find the usage in what `fetch` returned.
+
+        `credentials` is what the CLI left in its credentials file.
         """
 
     @abstractmethod

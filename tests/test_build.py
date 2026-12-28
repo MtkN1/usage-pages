@@ -19,7 +19,12 @@ def test_custom_dashboard_and_history(tmp_path):
     custom = tmp_path / "site"
     custom.mkdir()
     (custom / "index.html").write_text("mine")
-    build(USAGE, tmp_path / "out", dashboard=custom, history=History())
+    build(
+        USAGE,
+        tmp_path / "out",
+        dashboard=custom,
+        history=History(outputs_since=USAGE.generated_at),
+    )
     assert (tmp_path / "out/index.html").read_text() == "mine"
     history = json.loads((tmp_path / "out/data/history.json").read_text())
     assert history == {"schema_version": 1, "samples": []}

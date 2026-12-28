@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import subprocess
@@ -53,9 +54,60 @@ class Codex(Provider):
     home_variable = "CODEX_HOME"
     credentials_file = "auth.json"
 
-    def read(self, home: Path) -> Reading:
+    def fetch(self, home: Path) -> str:
+        messages = [
+            {
+                "method": "initialize",
+                "id": 0,
+                "params": {"clientInfo": {"name": "usage_pages", "version": "0.1.0"}},
+            },
+            {"method": "initialized", "params": {}},
+            {"method": "account/rateLimits/read", "id": REQUEST_ID},
+        ]
+        output = ""
+        with subprocess.Popen(
+            [self.executable(), "app-server"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            errors="backslashreplace",
+            cwd=home,
+            env=self.environment(home),
+        ) as process:
+            assert process.stdin and process.stdout
+            timer = threading.Timer(COMMAND_TIMEOUT_SECONDS, process.kill)
+            timer.start()
+            try:
+                # The server exits when stdin closes, so keep it open for the reply.
+                with contextlib.suppress(BrokenPipeError):
+                    process.stdin.writelines(
+                        json.dumps(message) + "\n" for message in messages
+                    )
+                    process.stdin.flush()
+                for line in process.stdout:
+                    output += line
+                    if _parse(line).get("id") == REQUEST_ID:
+                        break
+            finally:
+                timer.cancel()
+                process.terminate()
+                # Unsent requests would raise again when the pipe is closed.
+                with contextlib.suppress(BrokenPipeError):
+                    process.stdin.close()
+        return output
+
+    def parse(self, output: str, credentials: str) -> Reading:
+        replies = (_parse(line) for line in output.split("\n"))
+        reply = next((r for r in replies if r.get("id") == REQUEST_ID), None)
+        if reply is None:
+            raise FetchError("codex stopped or timed out before reporting usage")
+        if "error" in reply:
+            error = reply["error"]
+            raise _error(str(error.get("message") if isinstance(error, dict) else ""))
         try:
-            limits = _RateLimits.model_validate(self._request_rate_limits(home))
+            limits = _RateLimits.model_validate(reply.get("result"))
         except ValidationError as error:
             raise FetchError("codex returned limits in an unknown format") from error
         windows = [
@@ -77,7 +129,6 @@ class Codex(Provider):
             )
             if window is not None
         ]
-        credentials = (home / self.credentials_file).read_text(encoding="utf-8")
         return Reading(windows=windows, refreshed_at=_last_refresh(credentials))
 
     def login(self, home: Path) -> str:
@@ -93,51 +144,6 @@ class Codex(Provider):
     def has_login(self, credentials: str) -> bool:
         return bool((_parse(credentials).get("tokens") or {}).get("refresh_token"))
 
-    def _request_rate_limits(self, home: Path) -> dict[str, Any]:
-        messages = [
-            {
-                "method": "initialize",
-                "id": 0,
-                "params": {"clientInfo": {"name": "usage_pages", "version": "0.1.0"}},
-            },
-            {"method": "initialized", "params": {}},
-            {"method": "account/rateLimits/read", "id": REQUEST_ID},
-        ]
-        with subprocess.Popen(
-            [self.executable(), "app-server"],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            encoding="utf-8",
-            cwd=home,
-            env=self.environment(home),
-        ) as process:
-            assert process.stdin and process.stdout
-            timer = threading.Timer(COMMAND_TIMEOUT_SECONDS, process.kill)
-            timer.start()
-            try:
-                # The server exits when stdin closes, so keep it open for the reply.
-                process.stdin.writelines(
-                    json.dumps(message) + "\n" for message in messages
-                )
-                process.stdin.flush()
-                for line in process.stdout:
-                    reply = json.loads(line)
-                    if reply.get("id") != REQUEST_ID:
-                        continue
-                    if "error" in reply:
-                        raise _error(str(reply["error"].get("message")))
-                    return reply["result"]
-            except (OSError, ValueError) as error:
-                raise FetchError(
-                    "codex returned output in an unknown format"
-                ) from error
-            finally:
-                timer.cancel()
-                process.terminate()
-        raise FetchError("codex stopped or timed out before reporting usage")
-
 
 def _error(message: str) -> FetchError:
     # The message can quote a server response, so it is not repeated in public logs.
@@ -146,9 +152,9 @@ def _error(message: str) -> FetchError:
     return FetchError("codex could not fetch the usage limits")
 
 
-def _parse(credentials: str) -> dict[str, Any]:
+def _parse(text: str) -> dict[str, Any]:
     try:
-        data = json.loads(credentials)
+        data = json.loads(text)
     except ValueError:
         return {}
     return data if isinstance(data, dict) else {}

@@ -138,6 +138,7 @@ def test_update(install_cli, claude_login, tmp_path, monkeypatch):
     assert [provider["id"] for provider in usage["providers"]] == ["claude"]
     assert usage["providers"][0]["windows"][0]["used_percent"] == 5
     assert "history" in blobs.content
+    assert any(tag.startswith("output-claude-") for tag in blobs.content)
 
 
 def test_interval_has_a_minimum():

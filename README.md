@@ -62,12 +62,16 @@ under `with:`. They show at which times you work.
   public repositories, and Anthropic's
   [terms](https://code.claude.com/docs/en/legal-and-compliance) restrict storing Claude credentials.
   Decide for yourself whether to accept that.
+- **Everything the CLIs print about your usage is kept, encrypted in the same way.** It includes
+  details that are not on the page, such as your plan and account ID, and it is never published.
 
 ## How it works
 
-Each run reads usage, saves refreshed sign-ins and history to the registry, deploys the page, waits,
-and starts the next run. A schedule restarts the chain if it breaks. To stop, disable the
-`usage-pages` workflow in the Actions tab.
+Each run reads usage, saves refreshed sign-ins, CLI output and history to the registry, deploys the
+page, waits, and starts the next run. The output is stored as printed and never deleted, one package
+tag for each service and day, so that a later version can use details that this one ignores. A
+schedule restarts the chain if it breaks. To stop, disable the `usage-pages` workflow in the Actions
+tab.
 
 ## Development
 

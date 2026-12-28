@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .models import History, Login, ProviderUsage, Sample
 from .providers import FetchError, LoginRequired, Provider
-from .store import SavedLogin, Store
+from .store import Output, SavedLogin, Store
 
 FULL_DETAIL = timedelta(days=14)
 LONGEST_KEPT = timedelta(days=400)
@@ -42,12 +42,16 @@ def collect(
         file.write_text(login.credentials, encoding="utf-8")
         _mask(login.credentials)
         try:
-            reading = provider.read(home)
+            try:
+                output = provider.fetch(home)
+            finally:
+                _save_if_refreshed(provider, store, login, file)
+            # Before parsing, so that output in a new format is not lost.
+            store.add_output(provider.id, Output(at=now, output=output))
+            reading = provider.parse(output, _read(file))
         except FetchError as error:
             print(f"{provider.name}: {error}", file=sys.stderr)
             return _failed(provider, previous, isinstance(error, LoginRequired))
-        finally:
-            _save_if_refreshed(provider, store, login, file)
 
     return ProviderUsage(
         id=provider.id,
@@ -62,7 +66,11 @@ def collect(
 
 
 def record(history: History, providers: list[ProviderUsage], now: datetime) -> History:
-    """Add the new readings, keeping one an hour once they are old."""
+    """Add the new readings, keeping one an hour once they are old.
+
+    This is a summary for the page. The stored CLI output is never thinned.
+    """
+    outputs_since = history.outputs_since or now
     samples = history.samples + [
         Sample(provider=usage.id, at=now, windows=usage.windows)
         for usage in providers
@@ -71,6 +79,9 @@ def record(history: History, providers: list[ProviderUsage], now: datetime) -> H
     kept: list[Sample] = []
     hours: set[tuple[str, datetime]] = set()
     for sample in samples:
+        if sample.at < outputs_since:
+            kept.append(sample)
+            continue
         age = now - sample.at
         if age > LONGEST_KEPT:
             continue
@@ -83,7 +94,11 @@ def record(history: History, providers: list[ProviderUsage], now: datetime) -> H
                 continue
             hours.add(hour)
         kept.append(sample)
-    return History(latest={usage.id: usage for usage in providers}, samples=kept)
+    return History(
+        latest={usage.id: usage for usage in providers},
+        samples=kept,
+        outputs_since=outputs_since,
+    )
 
 
 def _failed(
@@ -107,14 +122,18 @@ def _failed(
 def _save_if_refreshed(
     provider: Provider, store: Store, login: SavedLogin, file: Path
 ) -> None:
-    try:
-        current = file.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return
+    current = _read(file)
     # A CLI may clear its file when a refresh is refused. Keep the last good one.
     if current != login.credentials and provider.has_login(current):
         _mask(current)
         store.save_login(provider.id, login.model_copy(update={"credentials": current}))
+
+
+def _read(file: Path) -> str:
+    try:
+        return file.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ""
 
 
 def _mask(credentials: str) -> None:

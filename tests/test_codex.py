@@ -1,6 +1,9 @@
+import json
+
 import pytest
 
 from usage_pages.providers import FetchError, LoginRequired
+from usage_pages.providers import codex as module
 from usage_pages.providers.codex import Codex
 
 BUCKET = {
@@ -14,6 +17,11 @@ BUCKET = {
     "secondary": {"usedPercent": 34, "windowDurationMins": 10080, "resetsAt": None},
     "planType": "plus",
 }
+
+
+def read(home):
+    codex = Codex()
+    return codex.parse(codex.fetch(home), (home / "auth.json").read_text())
 
 
 @pytest.fixture
@@ -44,7 +52,7 @@ def install_server(install_cli):
 
 def test_reads_limits(install_server, home):
     install_server({"result": {"rateLimits": BUCKET, "rateLimitsByLimitId": None}})
-    reading = Codex().read(home)
+    reading = read(home)
     assert [(w.id, w.used_percent, w.duration_minutes) for w in reading.windows] == [
         ("primary", 12, 300),
         ("secondary", 34, 10080),
@@ -60,7 +68,7 @@ def test_names_additional_limits(install_server, home):
         "rateLimitsByLimitId": {"codex": BUCKET, "spark": extra},
     }
     install_server({"result": limits})
-    last = Codex().read(home).windows[-1]
+    last = read(home).windows[-1]
     assert (last.id, last.scope) == ("spark_primary", "Spark")
 
 
@@ -78,7 +86,7 @@ def test_names_additional_limits(install_server, home):
 def test_errors(install_server, home, message, error):
     install_server({"error": {"code": -32600, "message": message}})
     with pytest.raises(FetchError) as caught:
-        Codex().read(home)
+        read(home)
     assert type(caught.value) is error
     assert message not in str(caught.value)
 
@@ -86,19 +94,36 @@ def test_errors(install_server, home, message, error):
 def test_unknown_limits(install_server, home):
     install_server({"result": {"rateLimits": {"primary": {"used": 1}}}})
     with pytest.raises(FetchError, match="unknown format"):
-        Codex().read(home)
+        read(home)
 
 
-def test_server_that_stops(install_cli, home):
-    install_cli("codex", "sys.stdin.readline()")
-    with pytest.raises(FetchError):
-        Codex().read(home)
+def test_output_is_returned_as_printed(install_server, home):
+    install_server({"result": {"rateLimits": {"new": "\u2028"}, "alsoNew": 1}})
+    output = Codex().fetch(home)
+    assert [json.loads(line) for line in output.split("\n") if line] == [
+        {"id": 0, "result": {}},
+        {"method": "configWarning"},
+        {"id": 1, "result": {"rateLimits": {"new": "\u2028"}, "alsoNew": 1}},
+    ]
+
+
+@pytest.mark.parametrize("source", ["print('Not JSON')", "sys.stdin.close()"])
+def test_server_that_stops(install_cli, home, source):
+    install_cli("codex", source)
+    with pytest.raises(FetchError, match="stopped"):
+        read(home)
+
+
+def test_server_that_hangs(install_cli, home, monkeypatch):
+    monkeypatch.setattr(module, "COMMAND_TIMEOUT_SECONDS", 1)
+    install_cli("codex", "import time\nprint('{}', flush=True)\ntime.sleep(30)")
+    assert Codex().fetch(home) == "{}\n"
 
 
 def test_not_installed(monkeypatch, tmp_path, home):
     monkeypatch.setenv("PATH", str(tmp_path))
     with pytest.raises(FetchError, match="not found"):
-        Codex().read(home)
+        read(home)
 
 
 def test_login_keeps_credentials_in_a_file(install_cli, tmp_path):
