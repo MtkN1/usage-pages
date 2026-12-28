@@ -35,13 +35,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - run: npm ci
+      - run: npm ci --ignore-scripts
         working-directory: dashboard
       - run: npm test
         working-directory: dashboard
       - run: npm run build
         working-directory: dashboard
-      - name: Check that the built dashboard is committed
-        run: |
-          git add --all
-          git diff --cached --exit-code --stat
+      - name: Check that the generated types are committed
+        run: git diff --exit-code --stat

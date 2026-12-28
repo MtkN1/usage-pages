@@ -191,8 +191,11 @@ def test_update(install_cli, claude_login, tmp_path, monkeypatch):
     }.items():
         monkeypatch.setenv(name, value)
 
-    assert cli.main(["update", "--output", str(tmp_path / "out")]) == 0
-    usage = json.loads((tmp_path / "out/data/usage.json").read_text())
+    dashboard, output = tmp_path / "dashboard", tmp_path / "out"
+    dashboard.mkdir()
+    arguments = ["--output", str(output), "--dashboard", str(dashboard)]
+    assert cli.main(["update", *arguments]) == 0
+    usage = json.loads((output / "data/usage.json").read_text())
     assert [provider["id"] for provider in usage["providers"]] == ["claude"]
     assert usage["providers"][0]["windows"][0]["used_percent"] == 5
     assert "history" in blobs.content

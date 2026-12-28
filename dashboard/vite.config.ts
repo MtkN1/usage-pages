@@ -19,9 +19,4 @@ export default defineConfig({
   plugins: [react(), sample],
   // Pages serves the site from a subdirectory.
   base: "./",
-  build: {
-    outDir: "../src/usage_pages/dashboard",
-    emptyOutDir: true,
-    assetsDir: "assets",
-  },
 });

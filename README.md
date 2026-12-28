@@ -107,10 +107,12 @@ uv run ruff format && uv run ruff check && uv run ty check
 uv run coverage run -m pytest && uv run coverage report
 ```
 
-The dashboard is a React app in `dashboard/`. `npm run dev` shows it with sample data. After changing
-it, run `npm run build` and commit the result in `src/usage_pages/dashboard/`, so that users do not
-need Node.js. After changing `models.py`, update the schema first:
+The dashboard is a React app in `dashboard/`. `npm run dev` shows it with sample data. The
+`update` workflow builds it and keeps the result in the cache of the repository that publishes the
+page, so there is no build to commit. After changing `models.py`, update the schema and the types that
+the dashboard gets from it, and commit both:
 
 ```console
 uv run python -m usage_pages.models
+npm --prefix dashboard run types
 ```
