@@ -3,11 +3,6 @@ name: update
 
 on:
   workflow_call:
-    inputs:
-      publish-history:
-        description: Also publish past readings as data/history.json. They show when you work.
-        type: boolean
-        default: false
     secrets:
       USAGE_PAGES_KEY:
         required: true
@@ -69,12 +64,10 @@ jobs:
           USAGE_PAGES_KEY: ${{ secrets.USAGE_PAGES_KEY }}
           USAGE_PAGES_CODEX: ${{ secrets.USAGE_PAGES_CODEX }}
           USAGE_PAGES_CLAUDE: ${{ secrets.USAGE_PAGES_CLAUDE }}
-          PUBLISH_HISTORY: ${{ inputs.publish-history }}
         run: |
           export PATH="$HOME/clis/node_modules/.bin:$PATH"
           options=(--output _site)
           if [ -d site ]; then options+=(--dashboard site); fi
-          if [ "$PUBLISH_HISTORY" = true ]; then options+=(--publish-history); fi
           .usage-pages/.venv/bin/usage-pages update "${options[@]}"
 
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

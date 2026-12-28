@@ -2,7 +2,7 @@
 
 Show usage status for your AI subscriptions on GitHub Pages.
 
-![The dashboard, showing how much of each limit is used and when it resets](docs/dashboard.png)
+![The dashboard, showing how the use of each limit changed over the last 24 hours](docs/dashboard.png)
 
 - Supports ChatGPT (Codex) and Claude subscriptions.
 - Runs in GitHub Actions in your own repository. No server and no personal access token.
@@ -43,12 +43,11 @@ The new sign-in is used from the next update.
 ## Use your own dashboard
 
 Put static files in a `site/` directory in your repository and they are published instead of the
-standard dashboard. Read `./data/usage.json`, which follows
-[`schema/usage.schema.json`](schema/usage.schema.json); see
-[an example](dashboard/dev/data/usage.json).
+standard dashboard. They can read:
 
-To also publish past readings as `data/history.json`, pass `publish-history: true` to the workflow
-under `with:`. They show at which times you work.
+- `./data/usage.json`: the latest reading ([schema](schema/usage.schema.json)).
+- `./data/history.json`: the readings of the last 32 days ([schema](schema/history.schema.json)). It
+  has one reading per update, and one an hour after 14 days.
 
 ## Before you use this
 
@@ -86,5 +85,5 @@ it, run `npm run build` and commit the result in `src/usage_pages/dashboard/`, s
 need Node.js. After changing `models.py`, update the schema first:
 
 ```console
-uv run python -m usage_pages.models > schema/usage.schema.json
+uv run python -m usage_pages.models
 ```
