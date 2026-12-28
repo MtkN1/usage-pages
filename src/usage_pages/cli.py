@@ -121,7 +121,7 @@ def _parser() -> argparse.ArgumentParser:
         help="default: every service whose CLI is installed",
     )
     init.add_argument(
-        "--interval", type=_interval, default=15, metavar="MINUTES", help="default: 15"
+        "--interval", type=_interval, default=5, metavar="MINUTES", help="default: 5"
     )
     init.add_argument("--ref", default="main", help="version of usage-pages to run")
 
