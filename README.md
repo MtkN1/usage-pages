@@ -32,11 +32,12 @@ If GitHub refuses to add the workflow file, run `gh auth refresh -s workflow` an
 
 ## Read the dashboard
 
-The list at the top helps you use up each limit before its next reset. The bar is what is left of the
-limit, and the mark is the time left until the reset.
+The list at the top helps you use up each limit before its next reset. Each limit has two bars that get
+shorter from the right. The thick one is what is left of the limit, and the thin gray one is the time
+left until the reset.
 
-- **The bar goes past the mark:** you have more left than an even use needs.
-- **The bar ends before the mark:** you are using the limit faster than time passes.
+- **The thick bar is longer:** you have more left than an even use needs.
+- **The thin bar is longer:** you are using the limit faster than time passes.
 
 "At this pace" is what happens if you go on as you have since the window started. It appears once a
 seventh of the time or of the limit is gone.
