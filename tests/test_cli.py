@@ -70,7 +70,7 @@ def test_init(gh, signed_in_codex, codex_login, capsys):
     assert login.credentials == codex_login()
     bodies = {call[3]: json.loads(body) for call, body in calls() if "--input" in call}
     assert bodies["repos/kent/page/environments/usage-pages-interval"] == {
-        "wait_timer": 15
+        "wait_timer": 5
     }
     assert bodies["repos/kent/page/pages"] == {"build_type": "workflow"}
     assert (

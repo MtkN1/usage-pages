@@ -25,8 +25,8 @@ it does not exist. Every service whose CLI you have is set up. To choose them yo
 `--services codex grok`.
 
 The command opens a browser to sign in to each service. This sign-in is separate from the one you
-use every day, and no copy of it stays on your computer. The page is updated about every 15 minutes;
-change that with `--interval MINUTES`.
+use every day, and no copy of it stays on your computer. The page is updated about every 5 minutes;
+for longer gaps, use `--interval MINUTES`.
 
 If GitHub refuses to add the workflow file, run `gh auth refresh -s workflow` and try again.
 
