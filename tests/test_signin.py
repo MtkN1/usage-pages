@@ -1,3 +1,4 @@
+import base64
 import os
 import signal
 import subprocess
@@ -7,7 +8,7 @@ import time
 
 import pytest
 
-from usage_pages import signin
+from usage_pages import github, signin
 from usage_pages.providers.codex import Codex
 from usage_pages.signin import sign_in_directory
 
@@ -48,6 +49,8 @@ def test_everything_is_removed_when_stopped(temporary, install_cli, number):
         "print('ready', flush=True)\n"
         "time.sleep(30)",
     )
+    content = base64.b64encode(github.WORKFLOW.encode()).decode()
+    install_cli("gh", f"print(json.dumps({{'content': {content!r}, 'sha': 'abc'}}))")
     process = subprocess.Popen(
         [sys.executable, "-m", "usage_pages", "login", "codex", "kent/page"],
         env=os.environ | {"TMPDIR": str(temporary)},

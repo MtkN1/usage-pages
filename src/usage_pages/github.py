@@ -41,6 +41,7 @@ jobs:
       USAGE_PAGES_KEY: ${{{{ secrets.USAGE_PAGES_KEY }}}}
       USAGE_PAGES_CODEX: ${{{{ secrets.USAGE_PAGES_CODEX }}}}
       USAGE_PAGES_CLAUDE: ${{{{ secrets.USAGE_PAGES_CLAUDE }}}}
+      USAGE_PAGES_GROK: ${{{{ secrets.USAGE_PAGES_GROK }}}}
 """
 
 
@@ -55,7 +56,7 @@ def login_secret(provider: str) -> str:
 def set_up(repository: str, providers: list[Provider], interval: int, ref: str) -> str:
     """Prepare the repository, start the first run and return the page's address."""
     _ensure_repository(repository)
-    _ensure_workflow(repository, ref)
+    _ensure_workflow(repository, ref, providers)
     secrets = json.loads(_gh("api", f"repos/{repository}/actions/secrets?per_page=100"))
     if KEY_SECRET not in {secret["name"] for secret in secrets["secrets"]}:
         # Replacing the key would make the stored state unreadable.
@@ -71,6 +72,15 @@ def set_up(repository: str, providers: list[Provider], interval: int, ref: str) 
     _api("PUT" if _exists(pages) else "POST", pages, {"build_type": "workflow"})
     start(repository)
     return json.loads(_gh("api", pages))["html_url"]
+
+
+def sign_in_again(repository: str, provider: Provider) -> None:
+    """Replace the sign-in to a service, or add a service."""
+    if not _exists(_workflow_path(repository)):
+        raise SetupError(f"set up {repository} with `usage-pages init` first")
+    _update_workflow(repository, [provider])
+    register_login(repository, provider)
+    start(repository)
 
 
 def register_login(repository: str, provider: Provider) -> None:
@@ -108,18 +118,58 @@ def _ensure_repository(repository: str) -> None:
         raise SetupError(f"{repository} must be public to use GitHub Pages for free")
 
 
-def _ensure_workflow(repository: str, ref: str) -> None:
-    path = f"repos/{repository}/contents/{WORKFLOW_PATH}"
-    if _exists(path):
-        return
-    content = base64.b64encode(WORKFLOW.format(ref=ref).encode()).decode()
+def _workflow_path(repository: str) -> str:
+    return f"repos/{repository}/contents/{WORKFLOW_PATH}"
+
+
+def _ensure_workflow(repository: str, ref: str, providers: list[Provider]) -> None:
+    if _exists(_workflow_path(repository)):
+        _update_workflow(repository, providers)
+    else:
+        message = "Add usage-pages workflow"
+        _put_workflow(repository, WORKFLOW.format(ref=ref), {"message": message})
+
+
+def _update_workflow(repository: str, providers: list[Provider]) -> None:
+    """Have a workflow from an earlier version pass on the sign-ins it leaves out."""
+    current = json.loads(_gh("api", _workflow_path(repository)))
+    workflow = base64.b64decode(current["content"]).decode()
+    updated = _pass_secrets(workflow, [login_secret(p.id) for p in providers])
+    if updated != workflow:
+        message = "Update usage-pages workflow"
+        _put_workflow(repository, updated, {"message": message, "sha": current["sha"]})
+
+
+def _put_workflow(repository: str, workflow: str, commit: dict[str, object]) -> None:
+    content = base64.b64encode(workflow.encode()).decode()
     try:
-        _api("PUT", path, {"message": "Add usage-pages workflow", "content": content})
+        _api("PUT", _workflow_path(repository), commit | {"content": content})
     except SetupError as error:
         raise SetupError(
             f"{error}\nIf your GitHub CLI may not edit workflows, run "
             "`gh auth refresh -s workflow` and try again"
         ) from error
+
+
+def _pass_secrets(workflow: str, names: list[str]) -> str:
+    """Add the secrets after the key, and leave the rest of the person's file alone."""
+    lines = workflow.splitlines(keepends=True)
+    key = next(
+        (
+            i
+            for i, line in enumerate(lines)
+            if line.strip().startswith(f"{KEY_SECRET}:")
+        ),
+        None,
+    )
+    for name in names:
+        if name in workflow:
+            continue
+        if key is None:
+            raise SetupError(f"{WORKFLOW_PATH} must pass on the {name} secret. Add it")
+        indent = lines[key][: lines[key].index(KEY_SECRET)]
+        lines.insert(key + 1, f"{indent}{name}: ${{{{ secrets.{name} }}}}\n")
+    return "".join(lines)
 
 
 def _exists(path: str) -> bool:
