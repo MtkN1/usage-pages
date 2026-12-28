@@ -2,7 +2,7 @@
 
 Show usage status for your AI subscriptions on GitHub Pages.
 
-![The dashboard, showing what is left of each limit over the last 24 hours, and when it was reset](docs/dashboard.png)
+![The dashboard, with a list of what is left of each limit and of its time, above charts of the last 24 hours](docs/dashboard.png)
 
 - Supports ChatGPT (Codex), Claude and Grok subscriptions.
 - Runs in GitHub Actions in your own repository. No server and no personal access token.
@@ -29,6 +29,19 @@ use every day, and no copy of it stays on your computer. The page is updated abo
 change that with `--interval MINUTES`.
 
 If GitHub refuses to add the workflow file, run `gh auth refresh -s workflow` and try again.
+
+## Read the dashboard
+
+The list at the top helps you use up each limit before its next reset. The bar is what is left of the
+limit, and the mark is the time left until the reset.
+
+- **The bar goes past the mark:** you have more left than an even use needs.
+- **The bar ends before the mark:** you are using the limit faster than time passes.
+
+"At this pace" is what happens if you go on as you have since the window started. It appears once a
+seventh of the time or of the limit is gone.
+
+The charts below show how much was left over time, and at each reset.
 
 ## Sign in again
 

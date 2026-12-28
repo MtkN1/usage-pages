@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
+import { CurrentWindows } from "./CurrentWindows";
 import type { Sample, UsageHistory } from "./history";
 import { limitLabel } from "./limit";
-import { isUnused, limitKey } from "./line";
+import { limitKey } from "./line";
+import { Alert, Time } from "./parts";
 import { isShort, Key, Timeline } from "./Timeline";
-import { daysLeft, formatDateTime, timeAgo, timeLeft } from "./time";
+import { daysLeft, formatDateTime } from "./time";
 import type { Login, ProviderUsage, Usage, Window as Limit } from "./usage";
 
 const REFRESH_INTERVAL = 60_000;
-const NEARLY_USED_UP = 10;
 const RENEW_SOON_DAYS = 7;
 const RANGES = [
   { days: 1, label: "24 hours" },
@@ -41,6 +42,13 @@ export function App() {
   }, []);
 
   const usage = data?.usage;
+  // Colors follow the order of the limits, so it is the same in every part of the page.
+  const providers = usage?.providers.map((provider) => ({
+    ...provider,
+    windows: provider.windows.toSorted((a, b) => rank(a) - rank(b)),
+  }));
+  const samples = data?.history.samples ?? [];
+  const withWindows = providers?.filter(({ windows }) => windows.length > 0) ?? [];
   return (
     <main>
       <header className="page-header">
@@ -48,9 +56,10 @@ export function App() {
         {usage && <Time prefix="Updated" date={usage.generated_at} now={now} />}
       </header>
       {failed && <p className="notice">Could not load the latest usage.</p>}
-      {usage?.providers.length === 0 && <p className="notice">No service is set up yet.</p>}
+      {providers?.length === 0 && <p className="notice">No service is set up yet.</p>}
       {import.meta.env.DEV && <p className="notice">Sample data. This is not real usage.</p>}
-      {data && data.usage.providers.length > 0 && (
+      {withWindows.length > 0 && <CurrentWindows providers={withWindows} now={now} />}
+      {providers && providers.length > 0 && (
         <fieldset className="ranges">
           <legend>Period</legend>
           {RANGES.map((range) => (
@@ -67,11 +76,11 @@ export function App() {
         </fieldset>
       )}
       <div className="providers">
-        {data?.usage.providers.map((provider) => (
+        {providers?.map((provider) => (
           <Provider
             key={provider.id}
             provider={provider}
-            samples={data.history.samples.filter((s) => s.provider === provider.id)}
+            samples={samples.filter((s) => s.provider === provider.id)}
             days={days}
             now={now}
           />
@@ -98,8 +107,7 @@ function Provider({
   days: number;
   now: number;
 }) {
-  // Colors follow this order, so keep it the same for every period.
-  const limits = provider.windows.toSorted((a, b) => rank(a) - rank(b));
+  const limits = provider.windows;
   return (
     <section className="card">
       <header>
@@ -116,17 +124,13 @@ function Provider({
       </header>
       {limits.length > 0 && (
         <>
-          <div className="limits">
+          <ul className="legend">
             {limits.map((limit, index) => (
-              <CurrentLimit
-                key={limitKey(limit)}
-                limit={limit}
-                index={index}
-                readAt={provider.fetched_at}
-                now={now}
-              />
+              <li key={limitKey(limit)}>
+                <Key index={index} /> {limitLabel(limit)}
+              </li>
             ))}
-          </div>
+          </ul>
           <Timeline name={provider.name} limits={limits} samples={samples} days={days} now={now} />
           {days === 30 && limits.some(isShort) && (
             <p className="muted">
@@ -152,49 +156,6 @@ function rank(limit: Limit): number {
   return isShort(limit) ? 1 : 0;
 }
 
-/** Names a line of the chart and shows where it is now. */
-function CurrentLimit({
-  limit,
-  index,
-  readAt,
-  now,
-}: {
-  limit: Limit;
-  index: number;
-  readAt: string | null;
-  now: number;
-}) {
-  const unused = readAt !== null && isUnused(limit, Date.parse(readAt));
-  // Once a limit resets, the last reading no longer says anything about it.
-  const isReset = !unused && limit.resets_at !== null && Date.parse(limit.resets_at) <= now;
-  const left = Math.max(0, Math.round(100 - limit.used_percent));
-  return (
-    <div className="limit">
-      <h3>
-        <Key index={index} /> {limitLabel(limit)}
-      </h3>
-      {isReset ? (
-        <p className="muted">Not read since reset</p>
-      ) : (
-        <p>
-          <strong>{left}%</strong> <span className="muted">left</span>
-        </p>
-      )}
-      {unused && <p className="muted">Starts when used</p>}
-      {!unused && limit.resets_at && (
-        <p className="muted" title={formatDateTime(limit.resets_at)}>
-          {isReset
-            ? `Reset ${formatDateTime(limit.resets_at)}`
-            : `Resets in ${timeLeft(limit.resets_at, now)}`}
-        </p>
-      )}
-      {!isReset && left <= NEARLY_USED_UP && (
-        <Alert>{left === 0 ? "Limit reached" : "Nearly used up"}</Alert>
-      )}
-    </div>
-  );
-}
-
 function LoginStatus({ login, now }: { login: Login; now: number }) {
   if (login.status === "required") return <Alert>Sign-in ended. Sign in again.</Alert>;
   if (login.renew_by) {
@@ -215,23 +176,4 @@ function LoginStatus({ login, now }: { login: Login; now: number }) {
     );
   }
   return null;
-}
-
-function Alert({ children }: { children: string }) {
-  return (
-    <span className="alert">
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M8 1.5 15 14H1z" />
-      </svg>
-      {children}
-    </span>
-  );
-}
-
-function Time({ prefix, date, now }: { prefix: string; date: string; now: number }) {
-  return (
-    <time className="muted" dateTime={date} title={formatDateTime(date)}>
-      {prefix} {timeAgo(date, now)}
-    </time>
-  );
 }
