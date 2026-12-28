@@ -49,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def update(output: Path, dashboard: Path | None) -> None:
+def update(output: Path, dashboard: Path) -> None:
     """Refresh usage and write the site. Runs inside GitHub Actions."""
     repository = os.environ["GITHUB_REPOSITORY"]
     now = datetime.now(UTC).replace(microsecond=0)
@@ -134,7 +134,10 @@ def _parser() -> argparse.ArgumentParser:
     )
     refresh.add_argument("--output", type=Path, required=True)
     refresh.add_argument(
-        "--dashboard", type=Path, help="use this directory as the dashboard"
+        "--dashboard",
+        type=Path,
+        required=True,
+        help="directory with the built dashboard",
     )
     return parser
 
