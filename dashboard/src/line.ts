@@ -1,28 +1,41 @@
 import type { Sample } from "./history";
-import type { Window } from "./usage";
+import type { Window as Limit } from "./usage";
 
 const MINUTE = 60_000;
 /** Services report the same reset a few seconds apart from one reading to the next. */
 const SAME_RESET = MINUTE;
+/** An unused limit can look this much older than the reading. */
+const CLOCK_ERROR = 5_000;
 const SHORTEST_GAP = 90 * MINUTE;
 
 export interface Point {
   at: number;
-  used: number;
+  /** Percent of the limit that is left. */
+  left: number;
+}
+
+/** One run of a limit, from when it starts counting to its reset. */
+export interface LimitWindow {
+  start: number;
+  /** When it was reset, or will be. */
+  end: number;
+  /** What was left at the reset. Undefined while it runs, or if no reading was close to it. */
+  leftAtEnd?: number;
+  /** Whether the service reset it before the time it had announced. */
+  early: boolean;
 }
 
 /** What to draw for one limit. */
 export interface Line {
   /** Unbroken stretches, one for each period between resets or missing readings. */
   strokes: Point[][];
-  /** How much was used when each period ended. */
-  resets: Point[];
+  windows: LimitWindow[];
 }
 
 export type Span = [from: number, to: number];
 
-export function limitKey(window: Window): string {
-  return `${window.id}/${window.scope}`;
+export function limitKey(limit: Limit): string {
+  return `${limit.id}/${limit.scope}`;
 }
 
 /** The time without a reading after which we no longer claim to know the usage. */
@@ -43,60 +56,89 @@ export function findGaps(samples: Sample[], step: number, from: number, to: numb
     .filter(([start, end]) => end - start > step);
 }
 
-export function traceLimit(samples: Sample[], key: string, step: number): Line {
-  const strokes: Point[][] = [];
-  const resets: Point[] = [];
-  let previous: (Point & { resetsAt: number | null }) | undefined;
-
-  for (const sample of samples) {
-    const window = sample.windows.find((w) => limitKey(w) === key);
-    if (!window) continue;
-    const at = Date.parse(sample.at);
-    const used = window.used_percent;
-    const resetsAt = window.resets_at === null ? null : Date.parse(window.resets_at);
-
-    if (!previous || at - previous.at > step) {
-      strokes.push([]);
-    } else {
-      const reset = findReset(previous, { at, used, resetsAt });
-      if (reset) {
-        const end = { at: reset.at, used: previous.used };
-        strokes.at(-1)!.push(end);
-        resets.push(end);
-        strokes.push([reset]);
-      }
-    }
-    strokes.at(-1)!.push({ at, used });
-    previous = { at, used, resetsAt };
-  }
-  return { strokes, resets };
+interface Reading extends Point {
+  /** Undefined while no window is running. */
+  window?: { start: number; resetsAt: number };
 }
 
-type Reading = Point & { resetsAt: number | null };
+/** Follow one limit through the readings. Everything comes from the values that were read. */
+export function traceLimit(samples: Sample[], key: string, step: number): Line {
+  const strokes: Point[][] = [];
+  const windows: LimitWindow[] = [];
+  let previous: Reading | undefined;
 
-/** Where the next period starts, if the limit was reset between two readings. */
-function findReset(before: Reading, after: Reading): Point | undefined {
-  if (before.resetsAt === null) return undefined;
-  if (after.resetsAt !== null && Math.abs(after.resetsAt - before.resetsAt) <= SAME_RESET) {
-    return undefined;
+  for (const sample of samples) {
+    const limit = sample.windows.find((w) => limitKey(w) === key);
+    if (!limit) continue;
+    const reading = read(Date.parse(sample.at), limit);
+    const { at, left, window } = reading;
+    const isNear = previous !== undefined && at - previous.at <= step;
+    const reset = previous && findReset(previous, reading);
+
+    if (reset) {
+      const ended = windows.at(-1)!;
+      ended.end = reset.at;
+      ended.early = reset.early;
+      if (isNear) {
+        ended.leftAtEnd = previous!.left;
+        strokes.at(-1)!.push({ at: reset.at, left: previous!.left });
+      }
+    }
+    if (!isNear) strokes.push([]);
+    else if (reset) strokes.push(reset.at < at ? [{ at: reset.at, left: 100 }] : []);
+    strokes.at(-1)!.push({ at, left });
+
+    if (window && (reset || !previous?.window)) {
+      const start = Math.max(window.start, windows.at(-1)?.end ?? -Infinity);
+      windows.push({ start, end: window.resetsAt, early: false });
+    } else if (window) {
+      windows.at(-1)!.end = window.resetsAt;
+    }
+    previous = reading;
   }
-  if (before.resetsAt <= after.at) return { at: Math.max(before.resetsAt, before.at), used: 0 };
-  // Reset ahead of time. We only know that it happened before this reading.
-  if (after.used < before.used) return { at: after.at, used: after.used };
-  return undefined;
+  return { strokes, windows };
+}
+
+function read(at: number, limit: Limit): Reading {
+  const left = 100 - limit.used_percent;
+  if (limit.resets_at === null || isUnused(limit, at)) return { at, left };
+  const resetsAt = Date.parse(limit.resets_at);
+  const { duration_minutes: minutes } = limit;
+  return { at, left, window: { start: minutes === null ? at : resetsAt - minutes * MINUTE, resetsAt } };
+}
+
+/** Whether a limit had no running window when it was read. Its window starts when it is used. */
+export function isUnused(limit: Limit, at: number): boolean {
+  if (limit.used_percent > 0) return false;
+  if (limit.resets_at === null || limit.duration_minutes === null) return true;
+  // Codex reports an unused limit as if its window started at the moment of each reading.
+  return Date.parse(limit.resets_at) - limit.duration_minutes * MINUTE >= at - CLOCK_ERROR;
+}
+
+/** When the window of a reading ended, if the next reading is not part of it. */
+function findReset(before: Reading, after: Reading): { at: number; early: boolean } | undefined {
+  if (!before.window) return undefined;
+  const { resetsAt } = before.window;
+  if (after.window && Math.abs(after.window.resetsAt - resetsAt) <= SAME_RESET) return undefined;
+  if (resetsAt <= after.at) return { at: Math.max(resetsAt, before.at), early: false };
+  // A new time without anything given back is a correction, not a reset.
+  if (after.left <= before.left && after.left < 100) return undefined;
+  const start = after.window?.start ?? 0;
+  // Unless the next window tells when it started, we only know that it was before this reading.
+  return { at: start > before.at && start < after.at ? start : after.at, early: true };
 }
 
 export function startOfDay(at: number): number {
   return new Date(at).setHours(0, 0, 0, 0);
 }
 
-/** Reduce a line to the highest point of each day, breaking it at days without any. */
-export function dailyHighs(line: Line): Line {
+/** Reduce a line to the lowest point of each day, breaking it at days without any. */
+export function dailyLows(line: Line): Line {
   const days = new Map<number, Point>();
   for (const point of line.strokes.flat()) {
     const day = startOfDay(point.at);
-    const highest = days.get(day);
-    if (!highest || point.used > highest.used) days.set(day, point);
+    const lowest = days.get(day);
+    if (!lowest || point.left < lowest.left) days.set(day, point);
   }
   const strokes: Point[][] = [];
   let previous: number | undefined;
@@ -107,5 +149,5 @@ export function dailyHighs(line: Line): Line {
     strokes.at(-1)!.push(point);
     previous = day;
   }
-  return { strokes, resets: [] };
+  return { strokes, windows: line.windows };
 }

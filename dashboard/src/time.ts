@@ -65,6 +65,6 @@ export function daysLeft(date: string, now: number): number {
   return Math.max(0, Math.floor((Date.parse(date) - now) / DAY));
 }
 
-export function formatDateTime(date: string): string {
+export function formatDateTime(date: string | number): string {
   return dateTime.format(new Date(date));
 }

@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import type { Sample, UsageHistory } from "./history";
 import { limitLabel } from "./limit";
-import { limitKey } from "./line";
+import { isUnused, limitKey } from "./line";
 import { isShort, Key, Timeline } from "./Timeline";
 import { daysLeft, formatDateTime, timeAgo, timeLeft } from "./time";
-import type { Login, ProviderUsage, Usage, Window } from "./usage";
+import type { Login, ProviderUsage, Usage, Window as Limit } from "./usage";
 
 const REFRESH_INTERVAL = 60_000;
-const NEARLY_USED_UP = 90;
+const NEARLY_USED_UP = 10;
 const RENEW_SOON_DAYS = 7;
 const RANGES = [
   { days: 1, label: "24 hours" },
@@ -101,7 +101,7 @@ function Provider({
   now: number;
 }) {
   // Colors follow this order, so keep it the same for every period.
-  const windows = provider.windows.toSorted((a, b) => rank(a) - rank(b));
+  const limits = provider.windows.toSorted((a, b) => rank(a) - rank(b));
   return (
     <section className="card">
       <header>
@@ -116,17 +116,23 @@ function Provider({
           </span>
         )}
       </header>
-      {windows.length > 0 && (
+      {limits.length > 0 && (
         <>
           <div className="limits">
-            {windows.map((window, index) => (
-              <Limit key={limitKey(window)} window={window} index={index} now={now} />
+            {limits.map((limit, index) => (
+              <CurrentLimit
+                key={limitKey(limit)}
+                limit={limit}
+                index={index}
+                readAt={provider.fetched_at}
+                now={now}
+              />
             ))}
           </div>
-          <Timeline name={provider.name} windows={windows} samples={samples} days={days} now={now} />
-          {days === 30 && windows.some(isShort) && (
+          <Timeline name={provider.name} limits={limits} samples={samples} days={days} now={now} />
+          {days === 30 && limits.some(isShort) && (
             <p className="muted">
-              {windows.filter(isShort).map(limitLabel).join(", ")} shows the highest value of each day.
+              {limits.filter(isShort).map(limitLabel).join(", ")} shows the lowest value of each day.
             </p>
           )}
         </>
@@ -142,37 +148,49 @@ function Provider({
 }
 
 /** The weekly limit for the whole plan first, then short limits, then the rest. */
-function rank(window: Window): number {
-  if (window.scope !== null) return 2;
-  return isShort(window) ? 1 : 0;
+function rank(limit: Limit): number {
+  if (limit.scope !== null) return 2;
+  return isShort(limit) ? 1 : 0;
 }
 
 /** Names a line of the chart and shows where it is now. */
-function Limit({ window, index, now }: { window: Window; index: number; now: number }) {
+function CurrentLimit({
+  limit,
+  index,
+  readAt,
+  now,
+}: {
+  limit: Limit;
+  index: number;
+  readAt: string | null;
+  now: number;
+}) {
+  const unused = readAt !== null && isUnused(limit, Date.parse(readAt));
   // Once a limit resets, the last reading no longer says anything about it.
-  const isReset = window.resets_at !== null && Date.parse(window.resets_at) <= now;
-  const used = Math.round(window.used_percent);
+  const isReset = !unused && limit.resets_at !== null && Date.parse(limit.resets_at) <= now;
+  const left = Math.max(0, Math.round(100 - limit.used_percent));
   return (
     <div className="limit">
       <h3>
-        <Key index={index} /> {limitLabel(window)}
+        <Key index={index} /> {limitLabel(limit)}
       </h3>
       {isReset ? (
         <p className="muted">Not read since reset</p>
       ) : (
         <p>
-          <strong>{used}%</strong> <span className="muted">used</span>
+          <strong>{left}%</strong> <span className="muted">left</span>
         </p>
       )}
-      {window.resets_at && (
-        <p className="muted" title={formatDateTime(window.resets_at)}>
+      {unused && <p className="muted">Starts when used</p>}
+      {!unused && limit.resets_at && (
+        <p className="muted" title={formatDateTime(limit.resets_at)}>
           {isReset
-            ? `Reset ${formatDateTime(window.resets_at)}`
-            : `Resets in ${timeLeft(window.resets_at, now)}`}
+            ? `Reset ${formatDateTime(limit.resets_at)}`
+            : `Resets in ${timeLeft(limit.resets_at, now)}`}
         </p>
       )}
-      {!isReset && used >= NEARLY_USED_UP && (
-        <Alert>{used >= 100 ? "Limit reached" : "Nearly used up"}</Alert>
+      {!isReset && left <= NEARLY_USED_UP && (
+        <Alert>{left === 0 ? "Limit reached" : "Nearly used up"}</Alert>
       )}
     </div>
   );

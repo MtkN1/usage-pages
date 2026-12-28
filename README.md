@@ -2,7 +2,7 @@
 
 Show usage status for your AI subscriptions on GitHub Pages.
 
-![The dashboard, showing how the use of each limit changed over the last 24 hours](docs/dashboard.png)
+![The dashboard, showing what is left of each limit over the last 24 hours, and when it was reset](docs/dashboard.png)
 
 - Supports ChatGPT (Codex) and Claude subscriptions.
 - Runs in GitHub Actions in your own repository. No server and no personal access token.

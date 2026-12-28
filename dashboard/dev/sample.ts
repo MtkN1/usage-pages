@@ -36,7 +36,10 @@ const services: { id: string; name: string; login: (now: number) => Login; limit
   },
 ];
 
-/** Made-up usage up to now, with one outage. */
+/** How long ago Codex reset every limit ahead of time. */
+const EARLY_RESET = 9 * HOUR;
+
+/** Made-up usage up to now, with one outage and one early reset. */
 export function sampleData(now: number): { usage: Usage; history: UsageHistory } {
   const samples: Sample[] = [];
   const providers = services.map(({ id, name, login, limits }, service) => {
@@ -48,12 +51,16 @@ export function sampleData(now: number): { usage: Usage; history: UsageHistory }
       if (random() < 0.12) pace = random() < workChance(at) ? 0.4 + random() * 1.4 : 0;
       windows = limits.map((limit, i) => {
         const current = state[i]!;
-        if (at >= current.resetsAt) {
+        const isResetEarly = id === "codex" && Math.abs(now - at - EARLY_RESET) < STEP / 2;
+        if (at >= current.resetsAt || isResetEarly) {
+          const isFirst = current.resetsAt === 0 && limit.duration > DAY && samples.length < 50;
           current.used = 0;
-          // A short limit starts when it is first used, a weekly one runs all the time.
-          if (limit.duration < DAY) current.resetsAt = pace > 0 ? at + limit.duration : 0;
-          else current.resetsAt = (current.resetsAt || now - (32.6 - service) * DAY) + limit.duration;
+          // A limit starts when it is first used.
+          current.resetsAt = pace > 0 && !isResetEarly ? at + limit.duration : 0;
+          if (isFirst) current.resetsAt = now - (32.6 - service) * DAY + limit.duration;
         }
+        // Codex reports an unused limit as if it started now. Claude reports no reset.
+        const unused = id === "codex" ? at + limit.duration + 2000 : null;
         const growth = (pace * limit.rate * STEP) / HOUR;
         current.used = Math.min(100, current.used + growth);
         return {
@@ -61,11 +68,11 @@ export function sampleData(now: number): { usage: Usage; history: UsageHistory }
           scope: limit.scope,
           duration_minutes: limit.duration / MINUTE,
           used_percent: Math.round(current.used),
-          resets_at: current.resetsAt ? iso(current.resetsAt) : null,
+          resets_at: current.resetsAt || unused ? iso(current.resetsAt || unused!) : null,
         };
       });
       const age = now - at;
-      const outage = age > 14 * HOUR && age < 17 * HOUR;
+      const outage = age > 19 * HOUR && age < 21 * HOUR;
       const thinned = age > 14 * DAY && at % HOUR >= STEP;
       if (!outage && !thinned) samples.push({ provider: id, at: iso(at), windows });
     }

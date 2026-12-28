@@ -226,6 +226,20 @@ h3 {
   stroke: var(--muted);
 }
 
+.window {
+  fill: var(--series, var(--muted));
+  opacity: 0.09;
+}
+
+.window-bar {
+  fill: var(--series, var(--muted));
+  opacity: 0.55;
+}
+
+.timeline .row-label {
+  font-size: 0.6875rem;
+}
+
 .gap {
   fill: var(--page);
 }
