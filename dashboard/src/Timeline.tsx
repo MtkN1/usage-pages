@@ -84,6 +84,7 @@ export function Timeline({ name, limits, samples, days, now }: Props) {
     ],
     { left, right, top: 0, bottom },
   );
+  const ticks = timeTicks(from, now, days, right - left);
   const visible = samples.filter((sample) => {
     const at = Date.parse(sample.at);
     return at >= from && at <= now;
@@ -147,6 +148,9 @@ export function Timeline({ name, limits, samples, days, now }: Props) {
             </text>
           </g>
         ))}
+        {ticks.map(({ at }) => (
+          <line key={at} className="grid" x1={x(at)} x2={x(at)} y1={MARGIN.top} y2={bottom} />
+        ))}
         {/* From the top of the chart down to the end of the window's bar. */}
         {resets.toReversed().map(({ index, short, end }) => (
           <line
@@ -158,13 +162,10 @@ export function Timeline({ name, limits, samples, days, now }: Props) {
             y2={rows + index * ROW_HEIGHT + BAR_HEIGHT}
           />
         ))}
-        {timeTicks(from, now, days, right - left).map(({ at, label }) => (
-          <g key={at}>
-            <line className="grid" x1={x(at)} x2={x(at)} y1={MARGIN.top} y2={bottom} />
-            <text x={x(at)} y={bottom + 20} textAnchor="middle">
-              {label}
-            </text>
-          </g>
+        {ticks.map(({ at, label }) => (
+          <text key={at} x={x(at)} y={bottom + 20} textAnchor="middle">
+            {label}
+          </text>
         ))}
         {findGaps(samples, step, from, now).map(([start, end]) => (
           <g key={start}>
@@ -176,7 +177,12 @@ export function Timeline({ name, limits, samples, days, now }: Props) {
               height={bottom - MARGIN.top}
             />
             {x(end) - x(start) >= NARROWEST_GAP_LABEL && (
-              <text x={(x(start) + x(end)) / 2} y={bottom - 10} textAnchor="middle">
+              <text
+                className="gap-label"
+                x={(x(start) + x(end)) / 2}
+                y={bottom - 10}
+                textAnchor="middle"
+              >
                 No readings
               </text>
             )}
