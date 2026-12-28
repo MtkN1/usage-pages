@@ -19,9 +19,13 @@ export function timeAgo(date: string, now: number): string {
   return relative.format(-Math.floor(passed / DAY), "day");
 }
 
-/** The time left in at most two units, such as "2h 5m" or "3d 4h". */
 export function timeLeft(date: string, now: number): string {
-  const minutes = Math.max(1, Math.ceil((Date.parse(date) - now) / MINUTE));
+  return formatDuration(Date.parse(date) - now);
+}
+
+/** A length of time in at most two units, such as "2h 5m" or "3d 4h". */
+export function formatDuration(duration: number): string {
+  const minutes = Math.max(1, Math.ceil(duration / MINUTE));
   const days = Math.floor(minutes / 1440);
   const hours = Math.floor((minutes % 1440) / 60);
   if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
