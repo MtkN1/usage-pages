@@ -21,15 +21,23 @@ const samples = (...readings: Reading[]) =>
       },
     ],
   }));
-const trace = (...readings: Reading[]) => traceLimit(samples(...readings), "session/null", 90 * 60_000);
+const trace = (...readings: Reading[]) =>
+  traceLimit(samples(...readings), "session/null", 90 * 60_000);
 
 const HOURS = 60;
 
 test("a reset ends one stroke and starts the next at 100%", () => {
   const { strokes, windows } = trace([0, 40, 20], [15, 60, 20], [30, 5, 5 * HOURS + 20]);
   assert.deepEqual(strokes, [
-    [{ at: at(0), left: 60 }, { at: at(15), left: 40 }, { at: at(20), left: 40 }],
-    [{ at: at(20), left: 100 }, { at: at(30), left: 95 }],
+    [
+      { at: at(0), left: 60 },
+      { at: at(15), left: 40 },
+      { at: at(20), left: 40 },
+    ],
+    [
+      { at: at(20), left: 100 },
+      { at: at(30), left: 95 },
+    ],
   ]);
   assert.deepEqual(windows, [
     { start: at(20 - 5 * HOURS), end: at(20), early: false, leftAtEnd: 40 },
@@ -45,12 +53,18 @@ test("a window that the service resets early ends at the reading that shows it",
 
 test("an early reset is found even if nothing was used", () => {
   const { windows } = trace([0, 0, 200], [15, 0, 15 + 5 * HOURS]);
-  assert.deepEqual(windows.map((window) => [window.end, window.early]), [[at(15), true]]);
+  assert.deepEqual(
+    windows.map((window) => [window.end, window.early]),
+    [[at(15), true]],
+  );
 });
 
 test("an early reset is placed where the next window starts", () => {
   const { windows } = trace([0, 40, 200], [15, 2, 10 + 5 * HOURS]);
-  assert.deepEqual(windows.map((window) => window.start), [at(-100), at(10)]);
+  assert.deepEqual(
+    windows.map((window) => window.start),
+    [at(-100), at(10)],
+  );
   assert.equal(windows[0]!.end, at(10));
 });
 

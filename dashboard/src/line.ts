@@ -49,7 +49,11 @@ export function longestStep(samples: Sample[]): number {
 
 /** Periods between `from` and `to` without readings. */
 export function findGaps(samples: Sample[], step: number, from: number, to: number): Span[] {
-  const times = [from, ...samples.map((s) => Date.parse(s.at)).filter((t) => t > from && t < to), to];
+  const times = [
+    from,
+    ...samples.map((s) => Date.parse(s.at)).filter((t) => t > from && t < to),
+    to,
+  ];
   return times
     .slice(1)
     .map((time, i): Span => [times[i]!, time])
@@ -104,7 +108,11 @@ function read(at: number, limit: Limit): Reading {
   if (limit.resets_at === null || isUnused(limit, at)) return { at, left };
   const resetsAt = Date.parse(limit.resets_at);
   const { duration_minutes: minutes } = limit;
-  return { at, left, window: { start: minutes === null ? at : resetsAt - minutes * MINUTE, resetsAt } };
+  return {
+    at,
+    left,
+    window: { start: minutes === null ? at : resetsAt - minutes * MINUTE, resetsAt },
+  };
 }
 
 /** Whether a limit had no running window when it was read. Its window starts when it is used. */
@@ -143,7 +151,10 @@ export function dailyLows(line: Line): Line {
   const strokes: Point[][] = [];
   let previous: number | undefined;
   for (const [day, point] of days) {
-    if (previous === undefined || new Date(previous).setDate(new Date(previous).getDate() + 1) !== day) {
+    if (
+      previous === undefined ||
+      new Date(previous).setDate(new Date(previous).getDate() + 1) !== day
+    ) {
       strokes.push([]);
     }
     strokes.at(-1)!.push(point);

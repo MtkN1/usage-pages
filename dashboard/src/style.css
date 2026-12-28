@@ -174,13 +174,15 @@ h3 {
   stroke-linejoin: round;
 }
 
+/* Dashed, because a solid line would look as if the limit had been used up. */
 .reset {
   stroke: var(--series, var(--muted));
-  stroke-dasharray: 2 4;
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
 }
 
-.quiet .reset {
-  display: none;
+.reset.quiet {
+  stroke-width: 1.25;
 }
 
 .quiet .stroke {
@@ -201,15 +203,16 @@ h3 {
 .timeline text {
   fill: var(--muted);
   font-size: 0.75rem;
+  /* Keeps text readable where a line passes behind it. */
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 4;
+  stroke-linejoin: round;
 }
 
 .timeline .value {
   fill: var(--ink);
   font-weight: 600;
-  paint-order: stroke;
-  stroke: var(--surface);
-  stroke-width: 4;
-  stroke-linejoin: round;
 }
 
 .timeline circle {
@@ -226,14 +229,9 @@ h3 {
   stroke: var(--muted);
 }
 
-.window {
-  fill: var(--series, var(--muted));
-  opacity: 0.09;
-}
-
 .window-bar {
-  fill: var(--series, var(--muted));
-  opacity: 0.55;
+  /* Opaque, so that lines to the rows below pass behind it. */
+  fill: color-mix(in srgb, var(--series, var(--muted)) 55%, var(--surface));
 }
 
 .timeline .row-label {

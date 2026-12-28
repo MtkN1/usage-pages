@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type PointerEvent, useLayoutEffect, useRef, useState } from "react";
 import type { Sample } from "./history";
+import { placeLabels } from "./labels";
 import { limitLabel, shortPeriod } from "./limit";
 import {
   dailyLows,
@@ -56,17 +57,32 @@ export function Timeline({ name, limits, samples, days, now }: Props) {
     const daily = short && days >= DAILY_LOWS_FROM_DAYS;
     return { limit, short, daily, line: daily ? dailyLows(line) : line };
   });
-  // Color the windows that fit the period: short ones for a day, weekly ones for longer.
-  const background = lines.find(({ short }) => short === (days === 1)) ?? lines[0];
-  // Mark each reset of the limits that have room for it.
+  // Mark the resets of the limits that have room for it. The bars show those of every limit.
   const resets = lines.flatMap(({ limit, short, line }, index) =>
     (short ? days === 1 : limit.scope === null)
-      ? line.windows.flatMap(({ end, leftAtEnd, early }) =>
-          leftAtEnd !== undefined && leftAtEnd <= 99 && end >= from
-            ? [{ index, end, leftAtEnd, early }]
-            : [],
-        )
+      ? line.windows
+          .filter(({ end }) => end >= from && end <= now)
+          .map((window) => ({ index, short, ...window }))
       : [],
+  );
+  const used = resets.flatMap(({ index, end, leftAtEnd, early }) => {
+    if (leftAtEnd === undefined || leftAtEnd > 99) return [];
+    const text = `${Math.round(leftAtEnd)}% left`;
+    const texts = early ? [`${text} · early reset`, text] : [text];
+    return [{ index, x: x(end), y: y(leftAtEnd), texts }];
+  });
+  const labels = placeLabels(
+    used,
+    [
+      ...lines.flatMap(({ line }) =>
+        line.strokes.map((points) => points.map(({ at, left }) => ({ x: x(at), y: y(left) }))),
+      ),
+      ...resets.map(({ end }) => [
+        { x: x(end), y: y(100) },
+        { x: x(end), y: y(0) },
+      ]),
+    ],
+    { left, right, top: 0, bottom },
   );
   const visible = samples.filter((sample) => {
     const at = Date.parse(sample.at);
@@ -86,12 +102,15 @@ export function Timeline({ name, limits, samples, days, now }: Props) {
     const pointer = event.clientX - event.currentTarget.getBoundingClientRect().left;
     const nearest = visible.reduce<number | undefined>((best, { at }) => {
       const time = Date.parse(at);
-      const isNearer = best === undefined || Math.abs(x(time) - pointer) < Math.abs(x(best) - pointer);
+      const isNearer =
+        best === undefined || Math.abs(x(time) - pointer) < Math.abs(x(best) - pointer);
       return isNearer ? time : best;
     }, undefined);
     // Do not show a reading for a place that has none.
     const limit = Math.max(12, x(from + step / 2) - left);
-    setSelected(nearest !== undefined && Math.abs(x(nearest) - pointer) <= limit ? nearest : undefined);
+    setSelected(
+      nearest !== undefined && Math.abs(x(nearest) - pointer) <= limit ? nearest : undefined,
+    );
   }
 
   function move(event: KeyboardEvent) {
@@ -120,25 +139,6 @@ export function Timeline({ name, limits, samples, days, now }: Props) {
         <clipPath id={`plot-${name}`}>
           <rect x={left} y={0} width={right - left} height={height} />
         </clipPath>
-        {background && (
-          <g className={`series-${lines.indexOf(background) + 1}`}>
-            {background.line.windows
-              .filter(({ start, end }) => end > from && start < now)
-              .map(({ start, end }) => {
-                const begin = x(Math.max(start, from));
-                return (
-                  <rect
-                    key={start}
-                    className="window"
-                    x={begin}
-                    y={y(100)}
-                    width={Math.max(0, x(Math.min(end, now)) - begin - WINDOW_SPACE)}
-                    height={PLOT_HEIGHT}
-                  />
-                );
-              })}
-          </g>
-        )}
         {PERCENT_TICKS.map((percent) => (
           <g key={percent}>
             <line className="grid" x1={left} x2={right} y1={y(percent)} y2={y(percent)} />
@@ -146,6 +146,17 @@ export function Timeline({ name, limits, samples, days, now }: Props) {
               {percent}%
             </text>
           </g>
+        ))}
+        {/* From the top of the chart down to the end of the window's bar. */}
+        {resets.toReversed().map(({ index, short, end }) => (
+          <line
+            key={`${index}/${end}`}
+            className={`reset series-${index + 1}${short ? " quiet" : ""}`}
+            x1={x(end)}
+            x2={x(end)}
+            y1={y(100)}
+            y2={rows + index * ROW_HEIGHT + BAR_HEIGHT}
+          />
         ))}
         {timeTicks(from, now, days, right - left).map(({ at, label }) => (
           <g key={at}>
@@ -188,24 +199,23 @@ export function Timeline({ name, limits, samples, days, now }: Props) {
               );
             })}
         </g>
-        {resets.map(({ index, end, leftAtEnd }) => (
+        {used.map((point) => (
           <circle
-            key={`${index}/${end}`}
-            className={`series-${index + 1}`}
-            cx={x(end)}
-            cy={y(leftAtEnd)}
+            key={`${point.index}/${point.x}`}
+            className={`series-${point.index + 1}`}
+            cx={point.x}
+            cy={point.y}
             r={4}
           />
         ))}
-        {withoutOverlap(
-          resets.map(({ end, leftAtEnd, early }) => ({
-            text: `${Math.round(leftAtEnd)}% left${early ? " · early reset" : ""}`,
-            x: x(end) + (x(end) > (left + right) / 2 ? 4 : -4),
-            y: y(leftAtEnd) + (leftAtEnd < 12 ? -9 : 18),
-            anchor: x(end) > (left + right) / 2 ? ("end" as const) : ("start" as const),
-          })),
-        ).map((label) => (
-          <text key={`${label.x}/${label.y}`} className="value" x={label.x} y={label.y} textAnchor={label.anchor}>
+        {labels.map((label) => (
+          <text
+            key={`${label.x}/${label.y}`}
+            className="value"
+            x={label.x}
+            y={label.y}
+            textAnchor={label.anchor}
+          >
             {label.text}
           </text>
         ))}
@@ -223,13 +233,26 @@ export function Timeline({ name, limits, samples, days, now }: Props) {
             {line.windows
               .filter(({ start, end }) => end > from && start < now)
               .map((window) => (
-                <WindowBar key={window.start} window={window} x={x} y={rows + index * ROW_HEIGHT} from={from} now={now} />
+                <WindowBar
+                  key={window.start}
+                  window={window}
+                  x={x}
+                  y={rows + index * ROW_HEIGHT}
+                  from={from}
+                  now={now}
+                />
               ))}
           </g>
         ))}
         {selected !== undefined && sample && (
           <g>
-            <line className="crosshair" x1={x(selected)} x2={x(selected)} y1={MARGIN.top} y2={bottom} />
+            <line
+              className="crosshair"
+              x1={x(selected)}
+              x2={x(selected)}
+              y1={MARGIN.top}
+              y2={bottom}
+            />
             {values.map(
               (point, index) =>
                 point && (
@@ -249,7 +272,11 @@ export function Timeline({ name, limits, samples, days, now }: Props) {
         <div
           className="tooltip"
           role="status"
-          style={x(selected) > width / 2 ? { right: width - x(selected) + 12 } : { left: x(selected) + 12 }}
+          style={
+            x(selected) > width / 2
+              ? { right: width - x(selected) + 12 }
+              : { left: x(selected) + 12 }
+          }
         >
           <div className="muted">{formatDateTime(sample.at)}</div>
           {lines.map(({ limit, daily }, index) => {
@@ -272,29 +299,6 @@ export function Timeline({ name, limits, samples, days, now }: Props) {
   );
 }
 
-interface Label {
-  text: string;
-  x: number;
-  y: number;
-  anchor: "start" | "end";
-}
-
-/** Leave out labels that would cover an earlier one. The tooltip still has their values. */
-function withoutOverlap(labels: Label[]): Label[] {
-  const start = ({ text, x, anchor }: Label) => (anchor === "end" ? x - text.length * 7 : x);
-  const kept: Label[] = [];
-  for (const label of labels) {
-    const isCovering = kept.some(
-      (other) =>
-        Math.abs(other.y - label.y) < 16 &&
-        start(label) < start(other) + other.text.length * 7 &&
-        start(other) < start(label) + label.text.length * 7,
-    );
-    if (!isCovering) kept.push(label);
-  }
-  return kept;
-}
-
 /** One window. Its end is cut off at the right edge while it is still running. */
 function WindowBar(props: {
   window: LimitWindow;
@@ -307,7 +311,14 @@ function WindowBar(props: {
   const begin = x(Math.max(window.start, from));
   const width = x(Math.min(window.end, now)) - begin - (window.end <= now ? WINDOW_SPACE : 0);
   return (
-    <rect className="window-bar" x={begin} y={y} width={Math.max(1, width)} height={BAR_HEIGHT} rx={2}>
+    <rect
+      className="window-bar"
+      x={begin}
+      y={y}
+      width={Math.max(1, width)}
+      height={BAR_HEIGHT}
+      rx={2}
+    >
       <title>
         {`${formatDateTime(window.start)} – ${formatDateTime(window.end)}${window.early ? " (reset early)" : ""}`}
       </title>
@@ -344,12 +355,6 @@ function Stroke({
   return (
     <g className={className}>
       <path className="stroke" d={path} />
-      {line.windows.map(
-        ({ end, leftAtEnd }) =>
-          leftAtEnd !== undefined && (
-            <line key={end} className="reset" x1={x(end)} x2={x(end)} y1={y(leftAtEnd)} y2={y(100)} />
-          ),
-      )}
       {line.strokes
         .filter((points) => points.length === 1)
         .map(([point]) => (

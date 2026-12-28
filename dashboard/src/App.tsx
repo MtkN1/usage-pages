@@ -48,9 +48,7 @@ export function App() {
         {usage && <Time prefix="Updated" date={usage.generated_at} now={now} />}
       </header>
       {failed && <p className="notice">Could not load the latest usage.</p>}
-      {usage?.providers.length === 0 && (
-        <p className="notice">No service is set up yet.</p>
-      )}
+      {usage?.providers.length === 0 && <p className="notice">No service is set up yet.</p>}
       {import.meta.env.DEV && <p className="notice">Sample data. This is not real usage.</p>}
       {data && data.usage.providers.length > 0 && (
         <fieldset className="ranges">
@@ -132,7 +130,8 @@ function Provider({
           <Timeline name={provider.name} limits={limits} samples={samples} days={days} now={now} />
           {days === 30 && limits.some(isShort) && (
             <p className="muted">
-              {limits.filter(isShort).map(limitLabel).join(", ")} shows the lowest value of each day.
+              {limits.filter(isShort).map(limitLabel).join(", ")} shows the lowest value of each
+              day.
             </p>
           )}
         </>
