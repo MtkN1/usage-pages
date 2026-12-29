@@ -123,6 +123,13 @@ export function isUnused(limit: Limit, at: number): boolean {
   return Date.parse(limit.resets_at) - limit.duration_minutes * MINUTE >= at - CLOCK_ERROR;
 }
 
+/** Percent left of a limit read at `readAt`. Undefined once it has reset, until it is read again. */
+export function leftNow(limit: Limit, readAt: number, now: number): number | undefined {
+  const isReset =
+    limit.resets_at !== null && Date.parse(limit.resets_at) <= now && !isUnused(limit, readAt);
+  return isReset ? undefined : Math.max(0, 100 - limit.used_percent);
+}
+
 /** When the window of a reading ended, if the next reading is not part of it. */
 function findReset(before: Reading, after: Reading): { at: number; early: boolean } | undefined {
   if (!before.window) return undefined;

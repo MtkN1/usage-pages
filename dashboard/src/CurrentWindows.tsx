@@ -1,6 +1,6 @@
 import { limitLabel, type ShownLimit, type ShownProvider } from "./limit";
-import { isUnused, limitKey } from "./line";
-import { Time } from "./parts";
+import { isUnused, leftNow, limitKey } from "./line";
+import { Left, LimitReached, Time } from "./parts";
 import { Key } from "./Timeline";
 import { formatDateTime, MINUTE, timeLeft } from "./time";
 
@@ -32,7 +32,7 @@ export function CurrentWindows({ providers, now }: { providers: ShownProvider[];
               <CurrentWindow
                 key={limitKey(limit)}
                 limit={limit}
-                readAt={provider.fetched_at === null ? now : Date.parse(provider.fetched_at)}
+                readAt={provider.readAt}
                 now={now}
               />
             ))}
@@ -54,9 +54,7 @@ function CurrentWindow({
 }) {
   const unused = isUnused(limit, readAt);
   const resetsAt = unused ? null : limit.resets_at;
-  // Once a limit resets, the last reading no longer says anything about it.
-  const isReset = resetsAt !== null && Date.parse(resetsAt) <= now;
-  const left = isReset ? undefined : Math.max(0, Math.round(100 - limit.used_percent));
+  const left = leftNow(limit, readAt, now);
   const percentOfTime =
     resetsAt === null || limit.duration_minutes === null
       ? undefined
@@ -64,7 +62,10 @@ function CurrentWindow({
   return (
     <li className={`series-${limit.series}`}>
       <span className="current-name">
-        <Key series={limit.series} /> {limitLabel(limit)}
+        <span>
+          <Key series={limit.series} /> {limitLabel(limit)}
+        </span>
+        {left === 0 && <LimitReached />}
       </span>
       {left === undefined ? (
         <span className="current-unread muted">Not read since reset</span>
@@ -75,7 +76,7 @@ function CurrentWindow({
             {percentOfTime !== undefined && <Bar className="time-bar" left={percentOfTime} />}
           </span>
           <span className="current-left">
-            <strong>{left}%</strong> left
+            <Left percent={left} />
           </span>
           <span className="current-time" title={resetsAt ? formatDateTime(resetsAt) : undefined}>
             {unused && "Not started"}

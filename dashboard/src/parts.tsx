@@ -11,6 +11,19 @@ export function Alert({ children }: { children: string }) {
   );
 }
 
+/** What is left of a limit. */
+export function Left({ percent }: { percent: number }) {
+  return (
+    <>
+      <strong>{Math.round(percent)}%</strong> left
+    </>
+  );
+}
+
+export function LimitReached() {
+  return <Alert>Limit reached</Alert>;
+}
+
 export function Time({ prefix, date, now }: { prefix: string; date: string; now: number }) {
   return (
     <time className="muted" dateTime={date} title={formatDateTime(date)}>

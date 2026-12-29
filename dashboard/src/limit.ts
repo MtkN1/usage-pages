@@ -7,6 +7,8 @@ export interface ShownLimit extends Limit {
 
 export interface ShownProvider extends ProviderUsage {
   windows: ShownLimit[];
+  /** When the limits were read. */
+  readAt: number;
 }
 
 /** Give each limit its color, and put the shortest first. Limits of unknown length go last. */

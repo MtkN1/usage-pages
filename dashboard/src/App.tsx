@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { CurrentWindows } from "./CurrentWindows";
 import type { Sample, UsageHistory } from "./history";
 import { arrangeLimits, isShort, limitLabel, type ShownProvider } from "./limit";
-import { limitKey } from "./line";
-import { Alert, Time } from "./parts";
+import { leftNow, limitKey } from "./line";
+import { Alert, Left, LimitReached, Time } from "./parts";
 import { Key, Timeline } from "./Timeline";
 import { daysLeft, formatDateTime } from "./time";
 import type { Login, Usage } from "./usage";
@@ -45,6 +45,7 @@ export function App() {
   const providers = usage?.providers.map((provider) => ({
     ...provider,
     windows: arrangeLimits(provider.windows),
+    readAt: provider.fetched_at === null ? now : Date.parse(provider.fetched_at),
   }));
   const samples = data?.history.samples ?? [];
   const withWindows = providers?.filter(({ windows }) => windows.length > 0) ?? [];
@@ -124,11 +125,20 @@ function Provider({
       {limits.length > 0 && (
         <>
           <ul className="legend">
-            {limits.map((limit) => (
-              <li key={limitKey(limit)}>
-                <Key series={limit.series} /> {limitLabel(limit)}
-              </li>
-            ))}
+            {limits.map((limit) => {
+              const left = leftNow(limit, provider.readAt, now);
+              return (
+                <li key={limitKey(limit)}>
+                  <span>
+                    <Key series={limit.series} /> {limitLabel(limit)}
+                  </span>
+                  <span className={left === undefined ? "muted" : "legend-left"}>
+                    {left === undefined ? "Not read since reset" : <Left percent={left} />}
+                  </span>
+                  {left === 0 && <LimitReached />}
+                </li>
+              );
+            })}
           </ul>
           <Timeline name={provider.name} limits={limits} samples={samples} days={days} now={now} />
           {days === 30 && limits.some(isShort) && (

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dailyLows, findGaps, longestStep, traceLimit } from "./line.ts";
+import { dailyLows, findGaps, leftNow, longestStep, traceLimit } from "./line.ts";
 
 const START = new Date(2026, 11, 26).getTime();
 const at = (minutes: number) => START + minutes * 60_000;
@@ -119,4 +119,15 @@ test("daily lows break at a day without readings", () => {
     dailyLows(line).strokes.map((stroke) => stroke.map((point) => point.left)),
     [[70, 80], [95]],
   );
+});
+
+test("what is left is known from the last reading until the reset", () => {
+  const left = (used: number, resets: number | null, now: number) =>
+    leftNow(samples([0, used, resets])[0]!.windows[0]!, at(0), at(now));
+  assert.equal(left(40, 60, 59), 60);
+  assert.equal(left(100, 60, 59), 0);
+  assert.equal(left(100, 60, 60), undefined);
+  // An unused limit only starts when it is used, so nothing has reset.
+  assert.equal(left(0, 5 * HOURS, 6 * HOURS), 100);
+  assert.equal(left(0, null, 60), 100);
 });
