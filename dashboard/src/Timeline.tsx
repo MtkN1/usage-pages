@@ -73,8 +73,20 @@ export function Timeline({ name, limits, samples, days, now }: Props) {
     const texts = early ? [`${text} · early reset`, text] : [text];
     return [{ series, x: x(end), y: y(leftAtEnd), texts }];
   });
+  const reached = lines
+    .toReversed()
+    .flatMap(({ limit, line }) =>
+      line.reached
+        .filter((at) => at >= from && at <= now)
+        .map((at) => ({
+          series: limit.series,
+          x: x(at),
+          y: y(0),
+          texts: [`${limitLabel(limit)} limit reached`, "Limit reached"],
+        })),
+    );
   const labels = placeLabels(
-    used,
+    [...reached, ...used],
     [
       ...lines.flatMap(({ line }) =>
         line.strokes.map((points) => points.map(({ at, left }) => ({ x: x(at), y: y(left) }))),
@@ -209,6 +221,13 @@ export function Timeline({ name, limits, samples, days, now }: Props) {
             cx={point.x}
             cy={point.y}
             r={4}
+          />
+        ))}
+        {reached.map((point) => (
+          <path
+            key={`${point.series}/${point.x}`}
+            className="reached"
+            d={`M${point.x} ${point.y - 6}l6 10h-12z`}
           />
         ))}
         {labels.map((label) => (

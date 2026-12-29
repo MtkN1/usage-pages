@@ -29,7 +29,7 @@ const services: { id: string; name: string; login: (now: number) => Login; limit
     name: "Claude",
     login: (now) => ({ status: "ok", renew_by: iso(now + 27 * DAY), refreshed_at: null }),
     limits: [
-      { id: "session", scope: null, duration: 5 * HOUR, rate: 17 },
+      { id: "session", scope: null, duration: 5 * HOUR, rate: 24 },
       { id: "weekly_all", scope: null, duration: 7 * DAY, rate: 1.9 },
       { id: "weekly_scoped", scope: "Opus", duration: 7 * DAY, rate: 0.6 },
     ],

@@ -108,6 +108,22 @@ h3 {
   gap: 0.25rem 2rem;
 }
 
+.legend li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.625rem;
+}
+
+.legend-left {
+  font-size: 0.875rem;
+}
+
+.legend-left strong {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
 .current {
   gap: 0;
   margin-bottom: 1.5rem;
@@ -396,6 +412,13 @@ h3 {
   fill: var(--series, var(--muted));
   stroke: var(--surface);
   stroke-width: 2;
+}
+
+.timeline .reached {
+  fill: var(--critical);
+  stroke: var(--surface);
+  stroke-width: 2;
+  paint-order: stroke;
 }
 
 .grid {

@@ -30,6 +30,8 @@ export interface Line {
   /** Unbroken stretches, one for each period between resets or missing readings. */
   strokes: Point[][];
   windows: LimitWindow[];
+  /** The first reading of each time that nothing was left. */
+  reached: number[];
 }
 
 export type Span = [from: number, to: number];
@@ -69,6 +71,7 @@ interface Reading extends Point {
 export function traceLimit(samples: Sample[], key: string, step: number): Line {
   const strokes: Point[][] = [];
   const windows: LimitWindow[] = [];
+  const reached: number[] = [];
   let previous: Reading | undefined;
 
   for (const sample of samples) {
@@ -91,6 +94,7 @@ export function traceLimit(samples: Sample[], key: string, step: number): Line {
     if (!isNear) strokes.push([]);
     else if (reset) strokes.push(reset.at < at ? [{ at: reset.at, left: 100 }] : []);
     strokes.at(-1)!.push({ at, left });
+    if (left <= 0 && (reset || !previous || previous.left > 0)) reached.push(at);
 
     if (window && (reset || !previous?.window)) {
       const start = Math.max(window.start, windows.at(-1)?.end ?? -Infinity);
@@ -100,7 +104,7 @@ export function traceLimit(samples: Sample[], key: string, step: number): Line {
     }
     previous = reading;
   }
-  return { strokes, windows };
+  return { strokes, windows, reached };
 }
 
 function read(at: number, limit: Limit): Reading {
@@ -121,6 +125,13 @@ export function isUnused(limit: Limit, at: number): boolean {
   if (limit.resets_at === null || limit.duration_minutes === null) return true;
   // Codex reports an unused limit as if its window started at the moment of each reading.
   return Date.parse(limit.resets_at) - limit.duration_minutes * MINUTE >= at - CLOCK_ERROR;
+}
+
+/** Percent left of a limit read at `readAt`. Undefined once it has reset, until it is read again. */
+export function leftNow(limit: Limit, readAt: number, now: number): number | undefined {
+  const isReset =
+    limit.resets_at !== null && Date.parse(limit.resets_at) <= now && !isUnused(limit, readAt);
+  return isReset ? undefined : Math.max(0, 100 - limit.used_percent);
 }
 
 /** When the window of a reading ended, if the next reading is not part of it. */
@@ -160,5 +171,6 @@ export function dailyLows(line: Line): Line {
     strokes.at(-1)!.push(point);
     previous = day;
   }
-  return { strokes, windows: line.windows };
+  const shown = new Set(strokes.flat().map((point) => point.at));
+  return { strokes, windows: line.windows, reached: line.reached.filter((at) => shown.has(at)) };
 }
