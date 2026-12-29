@@ -1,6 +1,6 @@
 import { limitLabel, type ShownLimit, type ShownProvider } from "./limit";
 import { isUnused, leftNow, limitKey } from "./line";
-import { Left, LimitReached, Time } from "./parts";
+import { Left, Time } from "./parts";
 import { Key } from "./Timeline";
 import { formatDateTime, MINUTE, timeLeft } from "./time";
 
@@ -62,10 +62,7 @@ function CurrentWindow({
   return (
     <li className={`series-${limit.series}`}>
       <span className="current-name">
-        <span>
-          <Key series={limit.series} /> {limitLabel(limit)}
-        </span>
-        {left === 0 && <LimitReached />}
+        <Key series={limit.series} /> {limitLabel(limit)}
       </span>
       {left === undefined ? (
         <span className="current-unread muted">Not read since reset</span>

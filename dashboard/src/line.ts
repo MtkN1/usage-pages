@@ -30,6 +30,8 @@ export interface Line {
   /** Unbroken stretches, one for each period between resets or missing readings. */
   strokes: Point[][];
   windows: LimitWindow[];
+  /** The first reading of each time that nothing was left. */
+  reached: number[];
 }
 
 export type Span = [from: number, to: number];
@@ -69,6 +71,7 @@ interface Reading extends Point {
 export function traceLimit(samples: Sample[], key: string, step: number): Line {
   const strokes: Point[][] = [];
   const windows: LimitWindow[] = [];
+  const reached: number[] = [];
   let previous: Reading | undefined;
 
   for (const sample of samples) {
@@ -91,6 +94,7 @@ export function traceLimit(samples: Sample[], key: string, step: number): Line {
     if (!isNear) strokes.push([]);
     else if (reset) strokes.push(reset.at < at ? [{ at: reset.at, left: 100 }] : []);
     strokes.at(-1)!.push({ at, left });
+    if (left <= 0 && (reset || !previous || previous.left > 0)) reached.push(at);
 
     if (window && (reset || !previous?.window)) {
       const start = Math.max(window.start, windows.at(-1)?.end ?? -Infinity);
@@ -100,7 +104,7 @@ export function traceLimit(samples: Sample[], key: string, step: number): Line {
     }
     previous = reading;
   }
-  return { strokes, windows };
+  return { strokes, windows, reached };
 }
 
 function read(at: number, limit: Limit): Reading {
@@ -167,5 +171,6 @@ export function dailyLows(line: Line): Line {
     strokes.at(-1)!.push(point);
     previous = day;
   }
-  return { strokes, windows: line.windows };
+  const shown = new Set(strokes.flat().map((point) => point.at));
+  return { strokes, windows: line.windows, reached: line.reached.filter((at) => shown.has(at)) };
 }

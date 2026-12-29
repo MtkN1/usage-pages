@@ -3,7 +3,7 @@ import { CurrentWindows } from "./CurrentWindows";
 import type { Sample, UsageHistory } from "./history";
 import { arrangeLimits, isShort, limitLabel, type ShownProvider } from "./limit";
 import { leftNow, limitKey } from "./line";
-import { Alert, Left, LimitReached, Time } from "./parts";
+import { Alert, Left, Time } from "./parts";
 import { Key, Timeline } from "./Timeline";
 import { daysLeft, formatDateTime } from "./time";
 import type { Login, Usage } from "./usage";
@@ -135,7 +135,6 @@ function Provider({
                   <span className={left === undefined ? "muted" : "legend-left"}>
                     {left === undefined ? "Not read since reset" : <Left percent={left} />}
                   </span>
-                  {left === 0 && <LimitReached />}
                 </li>
               );
             })}

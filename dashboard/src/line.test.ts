@@ -131,3 +131,18 @@ test("what is left is known from the last reading until the reset", () => {
   assert.equal(left(0, 5 * HOURS, 6 * HOURS), 100);
   assert.equal(left(0, null, 60), 100);
 });
+
+test("a limit is reached once in each window, at the first reading that shows it", () => {
+  const next = 60 + 5 * HOURS;
+  const line = trace(
+    [0, 99.7, 60],
+    [15, 100, 60],
+    [30, 100, 60],
+    [70, 50, next],
+    [85, 100, next],
+    // The limit was reset and used up again while there were no readings.
+    [next + 60, 100, next + 5 * HOURS],
+  );
+  assert.deepEqual(line.reached, [at(15), at(85), at(next + 60)]);
+  assert.deepEqual(dailyLows(line).reached, [at(15)]);
+});

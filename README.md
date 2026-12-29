@@ -39,7 +39,7 @@ left until the reset.
 - **The thick bar is longer:** you have more left than an even use needs.
 - **The thin bar is longer:** you are using the limit faster than time passes.
 
-The charts below show how much was left over time, and at each reset.
+The charts below show how much was left over time and at each reset, and when a limit was reached.
 
 ## Sign in again
 

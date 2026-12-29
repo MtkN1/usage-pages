@@ -115,7 +115,6 @@ h3 {
   gap: 0 0.625rem;
 }
 
-.legend .alert,
 .legend-left {
   font-size: 0.875rem;
 }
@@ -197,14 +196,6 @@ h3 {
 
 .current-name {
   grid-area: name;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 0.625rem;
-}
-
-.current-name .alert {
-  font-size: 0.875rem;
 }
 
 .current-left {
@@ -421,6 +412,13 @@ h3 {
   fill: var(--series, var(--muted));
   stroke: var(--surface);
   stroke-width: 2;
+}
+
+.timeline .reached {
+  fill: var(--critical);
+  stroke: var(--surface);
+  stroke-width: 2;
+  paint-order: stroke;
 }
 
 .grid {
